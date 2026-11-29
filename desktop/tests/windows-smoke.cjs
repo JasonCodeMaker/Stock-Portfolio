@@ -278,7 +278,7 @@ async function verifyHoldingCost(app, p) {
   const form = p.getByRole("dialog", { name: "补成本 · MOCK", exact: true });
   assert.equal(await form.getByLabel("成本凭据日期").inputValue(), "2025-12-31");
   await form.getByLabel(/这些股数的总买入成本/).fill("600");
-  await form.getByLabel(/凭据（如/).fill("Sample cost evidence");
+  await form.getByLabel(/凭据（/).fill("Sample cost evidence");
   await button(form, "保存").click();
   await mock.getByText("A$600.00", { exact: true }).waitFor();
   assert.match(await mock.innerText(), /\+A\$400\.00/);
