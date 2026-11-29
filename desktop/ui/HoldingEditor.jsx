@@ -211,7 +211,7 @@ export function SecurityFields({ d, form, setForm, stockAndEtfOnly = false, exis
 
   const pillSummary = [
     form.symbol,
-    form.name,
+    form.name && form.name.toUpperCase() !== (form.symbol || "").toUpperCase() ? form.name : "",
     marketLabel(form.mic) || form.mic,
     form.currency,
     t(`editor.type.${form.kind || "EQUITY"}`),
