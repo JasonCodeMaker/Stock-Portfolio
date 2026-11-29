@@ -131,7 +131,7 @@ describe("PriceRangeHint", () => {
     expect(html).toContain('class="range-hint warn"');
     expect(html).toContain('role="status"');
     expect(html).toContain("已按拆股调整");
-    expect(html).toContain("超出当日成交区间");
+    expect(html).toContain("不在当日成交价范围内");
   });
 
   it("shows non-trading-day and unavailable messages", () => {
@@ -145,7 +145,7 @@ describe("PriceRangeHint", () => {
         initialRange={{ status: "non-trading-day" }}
       />,
     );
-    expect(nonTrading).toContain("非交易日");
+    expect(nonTrading).toContain("不是交易日");
 
     const unavailable = renderToStaticMarkup(
       <PriceRangeHint
@@ -157,7 +157,7 @@ describe("PriceRangeHint", () => {
         initialRange={{ status: "unavailable" }}
       />,
     );
-    expect(unavailable).toContain("暂无法获取当日价格区间");
+    expect(unavailable).toContain("暂时取不到当日成交价");
   });
 });
 
@@ -166,9 +166,9 @@ describe("HoldingEditor", () => {
     const html = renderToStaticMarkup(
       <HoldingEditor d={baseData} run={async () => true} action="position" close={() => {}} />,
     );
-    expect(html).toContain("凭据（选填");
+    expect(html).toContain("备注（选填");
     // The reference input must not have the required attribute.
-    const refSegment = html.split("凭据（选填")[1].split("</label>")[0];
+    const refSegment = html.split("备注（选填")[1].split("</label>")[0];
     expect(refSegment).not.toContain('required=""');
     expect(html).toContain('<button class="primary">保存持仓</button>');
   });

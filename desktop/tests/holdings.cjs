@@ -128,8 +128,8 @@ async function skipOnboarding(page) {
     const editor = page.getByRole("dialog", { name: "补成本 · BHP", exact: true });
     assert.equal(await editor.getByLabel("成本凭据日期").inputValue(), "2026-10-27");
     await editor.getByText("Webull Australia · BHP Group · 140 股／份", { exact: true }).waitFor();
-    await editor.getByLabel("这些股数的总买入成本（AUD，含买入费用）").fill("5600");
-    await editor.getByLabel("凭据（选填，如券商结单日期或编号）").fill("Demo cost receipt");
+    await editor.getByLabel("总成本（AUD，含手续费）").fill("5600");
+    await editor.getByLabel("备注（选填，如结单编号）").fill("Demo cost receipt");
     await editor.getByRole("button", { name: "保存", exact: true }).click();
     await editor.waitFor({ state: "detached" });
     await detail.waitFor({ state: "detached" });
