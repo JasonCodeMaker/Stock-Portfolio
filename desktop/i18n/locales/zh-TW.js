@@ -530,9 +530,16 @@ module.exports = {
 
   // Holding Editor
   "editor.symbol": "證券代碼",
+  "editor.symbolPlaceholder": "輸入證券代碼或名稱",
   "editor.listing": "上市證券",
   "editor.selectListing": "選擇上市證券",
   "editor.addListing": "新增另一個上市證券",
+  "editor.editSecurityDetails": "編輯證券詳情",
+  "editor.hideSecurityDetails": "收起證券詳情",
+  "editor.lookupLoading": "正在查詢證券資訊…",
+  "editor.lookupOffline": "離線狀態下無法自動查詢，請手動填寫證券詳情。",
+  "editor.lookupNoMatch": "找不到相符的上市證券，請手動填寫詳情。",
+  "editor.chooseCandidate": "符合多個市場，請選擇：",
   "editor.tradeCurrency": "交易幣別",
   "editor.exchangeMarket": "上市市場",
   "editor.exchangePlaceholder": "選擇市場或輸入交易所代碼",
@@ -560,6 +567,12 @@ module.exports = {
   "editor.historicalAudAmount": "憑證中的歷史金額（AUD）",
   "editor.historicalAudHint": "估值日的持倉成本依上方的 {currency} 總買入成本折算。",
   "editor.evidenceRef": "憑證（如券商結單日期或編號）",
+  "editor.evidenceRefOpt": "憑證（選填，如券商結單日期或編號）",
+  "editor.rangeBounds": "當日價格區間：{low} – {high} {currency}",
+  "editor.rangeSplitNote": "（已依拆股調整）",
+  "editor.rangeOutOfBounds": "輸入價格超出當日成交區間，請核對。",
+  "editor.rangeNonTradingDay": "該日期為非交易日，暫無當日價格區間。",
+  "editor.rangeUnavailable": "暫無法取得當日價格區間。",
   "editor.saveHolding": "儲存持倉",
 
   // Performance Review

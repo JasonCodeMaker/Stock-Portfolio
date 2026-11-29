@@ -848,3 +848,77 @@ dialog::backdrop {
 .trial-flag span {
   border-radius: 0 0 6px 0;
 }
+
+/* ---------- Security lookup & price range hint (D09) ---------- */
+.security-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface2);
+  border: 1px solid var(--sep);
+  font-size: 13px;
+  color: var(--l1);
+}
+.security-pill-summary {
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.security-candidates {
+  display: grid;
+  gap: 6px;
+}
+.security-candidates-label {
+  font-size: 12px;
+  color: var(--l2);
+}
+.security-candidates-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.security-candidate {
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sep);
+  background: var(--surface);
+  color: var(--l1);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color var(--fast), background var(--fast);
+}
+.security-candidate:hover,
+.security-candidate:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface2);
+}
+.range-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface2);
+  border: 1px solid var(--sep);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--l2);
+}
+.range-hint.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--sep));
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+}
+.range-warn-msg {
+  font-weight: 600;
+}
+.range-split {
+  color: var(--l3);
+}

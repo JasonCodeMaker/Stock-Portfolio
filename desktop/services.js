@@ -823,8 +823,7 @@ function manualAsset(db, args) {
 export function recordHolding(db, args) {
   const a = account(db, args.account),
     date = day(args.date);
-  const reference = String(args.reference || "").trim();
-  if (!reference) throw Error(tMain("svc.manual.needCostRef"));
+  const reference = String(args.reference || "").trim() || ("manual-holding:" + randomUUID());
   return transaction(db, () => {
     const asset = args.symbol ? manualAsset(db, args) : args.assetId;
     const profile = db.prepare("SELECT currency FROM sp_assets WHERE id=?").get(asset);
@@ -886,8 +885,7 @@ export function addManual(db, args) {
   const opening = preference(db, "opening-date", a.id);
   if (opening && date <= opening) throw Error(tMain("svc.manual.inOpening"));
   if (!supported.includes(type)) throw Error(tMain("svc.manual.unsupportedType"));
-  const sourceId = String(args.reference || "").trim();
-  if (!sourceId) throw Error(tMain("svc.manual.needReference"));
+  const sourceId = String(args.reference || "").trim() || randomUUID();
   const id = "manual:" + a.id + ":" + sourceId;
   if (db.prepare("SELECT 1 FROM sp_events WHERE id=?").get(id)) throw Error(tMain("svc.manual.duplicate"));
   return transaction(db, () => {

@@ -43,9 +43,12 @@ async function yahooCloses(request, symbol, from, to, expect) {
   }).toString();
   const data = JSON.parse(await get(request, url)).chart?.result?.[0];
   const meta = data?.meta;
+  const currencyOk =
+    meta?.currency === expect.currency ||
+    (expect.exchanges?.includes("ASX") && meta?.exchangeName === "ASX" && expect.currency === "AUD" && meta?.currency == null);
   if (
     meta?.symbol !== symbol ||
-    meta.currency !== expect.currency ||
+    !currencyOk ||
     !expect.kinds.includes(meta.instrumentType) ||
     (expect.exchanges && !expect.exchanges.includes(meta.exchangeName)) ||
     meta.dataGranularity !== "1d" ||
