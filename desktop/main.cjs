@@ -43,6 +43,7 @@ const {
 const { dashboard, storageContext, loadBook, positions, saveGroupedTargets } = require("./flows.js");
 const { portfolioReview, reviewDay, saveReviewNote, reviewNotes } = require("./performance.js");
 const { refreshBenchmarks, refreshCloses } = require("./reviewMarket.js");
+const { lookupSecurity, dailyPriceRange } = require("./securityLookup.js");
 const { marketFor, marketSession, marketTime, shiftDay } = require("./marketDays.js");
 const { createMacroMarket } = require("./macroMarket.js");
 const { macroSources } = require("./macroSources.js");
@@ -737,6 +738,8 @@ const handlers = {
   },
   recordHolding: (args) => recordHolding(requireBook(), args),
   rememberListing: (args) => rememberListing(requireBook(), args),
+  lookupSecurity: (a) => lookupSecurity(requireBook(), a?.query, network.request),
+  dailyPriceRange: (a) => dailyPriceRange(a, a?.date, network.request),
   amend: (args) => amendEvent(requireBook(), args),
   deleteActivity(args) {
     const result = deleteActivity(requireBook(), args);

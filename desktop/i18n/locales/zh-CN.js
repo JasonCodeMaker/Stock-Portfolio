@@ -530,9 +530,16 @@ module.exports = {
 
   // Holding Editor
   "editor.symbol": "证券代码",
+  "editor.symbolPlaceholder": "输入证券代码或名称",
   "editor.listing": "上市证券",
   "editor.selectListing": "选择上市证券",
   "editor.addListing": "添加另一个上市证券",
+  "editor.editSecurityDetails": "编辑证券详情",
+  "editor.hideSecurityDetails": "收起证券详情",
+  "editor.lookupLoading": "正在查询证券信息…",
+  "editor.lookupOffline": "离线状态下无法自动查询，请手动填写证券详情。",
+  "editor.lookupNoMatch": "未找到匹配的上市证券，请手动填写详情。",
+  "editor.chooseCandidate": "匹配到多个市场，请选择：",
   "editor.tradeCurrency": "交易币种",
   "editor.exchangeMarket": "上市市场",
   "editor.exchangePlaceholder": "选择市场或输入交易所代码",
@@ -560,6 +567,12 @@ module.exports = {
   "editor.historicalAudAmount": "凭据中的历史金额（AUD）",
   "editor.historicalAudHint": "估值日的持仓成本按上方的 {currency} 总买入成本折算。",
   "editor.evidenceRef": "凭据（如券商结单日期或编号）",
+  "editor.evidenceRefOpt": "凭据（选填，如券商结单日期或编号）",
+  "editor.rangeBounds": "当日价格区间：{low} – {high} {currency}",
+  "editor.rangeSplitNote": "（已按拆股调整）",
+  "editor.rangeOutOfBounds": "输入价格超出当日成交区间，请核对。",
+  "editor.rangeNonTradingDay": "该日期为非交易日，暂无当日价格区间。",
+  "editor.rangeUnavailable": "暂无法获取当日价格区间。",
   "editor.saveHolding": "保存持仓",
 
   // Performance Review

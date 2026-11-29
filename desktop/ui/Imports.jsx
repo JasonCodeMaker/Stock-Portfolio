@@ -5,7 +5,7 @@ import {
   Building2, ChevronRight, CirclePlus, CloudDownload, FileSpreadsheet, FileText, Flag, Layers, Link2, PenLine, RefreshCw, Scale,
   Search, Settings2, Trash2, Upload,
 } from "lucide-react";
-import { HoldingEditor, SecurityFields, listingLabel, marketNames } from "./HoldingEditor";
+import { HoldingEditor, PriceRangeHint, SecurityFields, listingLabel, marketNames } from "./HoldingEditor";
 import { BrokerResult } from "./ImportPreview";
 import { CustomCsvImport } from "./CustomCsvImport";
 import { CustomManualEntry } from "./CustomManualEntry";
@@ -1030,12 +1030,12 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
                   ]
                 : [["amount", t("imports.field.amount"), "number"]]),
               ...(form.type.startsWith("TRANSFER") ? [["group", t("imports.field.transferGroup"), "text"]] : []),
-              ["reference", t("imports.field.reference"), "text"],
+              ["reference", t("custom.optionalReference"), "text"],
               ["note", t("imports.field.note"), "text"],
             ].map(([k, l, kindType]) => (
               <F key={k} label={l}>
                 <input
-                  required={!["note", "fee", "mic", "group"].includes(k)}
+                  required={!["note", "fee", "mic", "group", "reference"].includes(k)}
                   type={kindType}
                   step="any"
                   value={form[k]}
@@ -1043,6 +1043,15 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
                 />
               </F>
             ))}
+            {["BUY", "SELL"].includes(form.type) && (
+              <PriceRangeHint
+                symbol={form.symbol}
+                mic={form.mic}
+                currency={form.currency}
+                date={form.date}
+                price={form.price}
+              />
+            )}
           </div>
           <div className="acts">
             <button className="btn pri" type="submit" disabled={!account}>

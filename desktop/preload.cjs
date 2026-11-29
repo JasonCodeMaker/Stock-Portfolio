@@ -44,6 +44,8 @@ const actions = [
   "manual",
   "recordHolding",
   "rememberListing",
+  "lookupSecurity",
+  "dailyPriceRange",
   "preview",
   "commit",
   "compare",

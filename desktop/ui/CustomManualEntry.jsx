@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import Decimal from "decimal.js";
 import { api, Field, Modal, types } from "./common";
-import { SecurityFields } from "./HoldingEditor";
+import { PriceRangeHint, SecurityFields } from "./HoldingEditor";
 import { useI18n } from "./i18n.jsx";
 
 function entryEffect(form, t) {
@@ -132,6 +132,15 @@ export function CustomManualEntry({ d, account, type, close, run, onSaved, inlin
               </Field>
             );
           })}
+          {trade && (
+            <PriceRangeHint
+              symbol={form.symbol}
+              mic={form.mic}
+              currency={form.currency}
+              date={form.date}
+              price={form.price}
+            />
+          )}
         </div>
         {effect && <p className="cap" role="status">{effect}</p>}
         <div className="acts">

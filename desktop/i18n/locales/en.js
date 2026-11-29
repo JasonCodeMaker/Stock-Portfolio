@@ -530,9 +530,16 @@ module.exports = {
 
   // Holding Editor (HoldingEditor.jsx)
   "editor.symbol": "Ticker Symbol",
+  "editor.symbolPlaceholder": "Type ticker or company name",
   "editor.listing": "Listed Security",
   "editor.selectListing": "Select listing",
   "editor.addListing": "Add another listing",
+  "editor.editSecurityDetails": "Edit security details",
+  "editor.hideSecurityDetails": "Hide security details",
+  "editor.lookupLoading": "Looking up security…",
+  "editor.lookupOffline": "Security lookup unavailable offline — enter details manually.",
+  "editor.lookupNoMatch": "No matching listing found — enter details manually.",
+  "editor.chooseCandidate": "Multiple markets match — choose one:",
   "editor.tradeCurrency": "Trading Currency",
   "editor.exchangeMarket": "Exchange Market",
   "editor.exchangePlaceholder": "Select market or enter MIC",
@@ -560,6 +567,12 @@ module.exports = {
   "editor.historicalAudAmount": "Historical amount on evidence (AUD)",
   "editor.historicalAudHint": "Position cost on valuation date converts using the {currency} total cost above.",
   "editor.evidenceRef": "Evidence (e.g. statement date or ref)",
+  "editor.evidenceRefOpt": "Evidence (optional, e.g. statement date or ref)",
+  "editor.rangeBounds": "Day range: {low} – {high} {currency}",
+  "editor.rangeSplitNote": "(split-adjusted)",
+  "editor.rangeOutOfBounds": "Entered price is outside the day's trading range — please double-check.",
+  "editor.rangeNonTradingDay": "Non-trading day — no market range available for this date.",
+  "editor.rangeUnavailable": "Daily price range unavailable.",
   "editor.saveHolding": "Save Holding",
 
   // Performance Review (Performance.jsx)
