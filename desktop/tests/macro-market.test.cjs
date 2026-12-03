@@ -253,13 +253,12 @@ test("H.15 publication waits on the Board calendar and retries a late release", 
   assert.equal(calls, 3);
 });
 
-test("Fear & Greed Flow joins the latest score and provider rating without shifting its timestamp", async () => {
+test("Fear & Greed Flow rates the latest score from the live series alone without shifting its timestamp", async () => {
   const series = {
     dates: ["2026-11-25", "2026-11-26"],
     values: [15.6, 15],
     asOf: "2026-11-26T01:59:59+00:00",
   };
-  const csv = "\uFEFFdate,value,rating\r\n2026-11-25,15.6,Extreme Fear\r\n2026-11-26,15,Extreme Fear\r\n";
   const expected = {
     observationDate: "2026-11-26",
     score: 15,
@@ -271,17 +270,22 @@ test("Fear & Greed Flow joins the latest score and provider rating without shift
     urls.push(url);
     assert.equal(options.credentials, "omit");
     assert.equal(options.redirect, "error");
-    return url.endsWith("/csv") ? new Response(csv) : Response.json(series);
+    return Response.json(series);
   });
   assert.deepEqual(await source.sentiment(), expected);
-  assert.deepEqual(urls, [
-    "https://feargreedflow.com/api/fear-greed",
-    "https://feargreedflow.com/api/fear-greed/csv",
-  ]);
-  assert.throws(() => parseFearGreed(series, csv.replace(",15,", ",16,")), /do not match/);
-  assert.throws(() => parseFearGreed(series, csv.replace(/Extreme Fear\r\n$/, "Unavailable")), /do not match/);
-  assert.throws(() => parseFearGreed({ ...series, asOf: "2026-11-26T01:59:59" }, csv), /update time is missing/);
-  assert.throws(() => parseFearGreed({ ...series, values: [15.6, 101] }, csv), /do not match/);
+  // The rating CSV lags the live score behind a CDN cache, so the reading must not depend on it.
+  assert.deepEqual(urls, ["https://feargreedflow.com/api/fear-greed"]);
+  // Band edges as the provider's published history rates them.
+  const ratings = [
+    [0, "extremeFear"], [24.8, "extremeFear"], [25.1, "fear"], [44.9, "fear"], [45, "neutral"],
+    [54.9, "neutral"], [55, "greed"], [74.7, "greed"], [75.1, "extremeGreed"], [100, "extremeGreed"],
+  ];
+  for (const [score, rating] of ratings)
+    assert.equal(parseFearGreed({ ...series, values: [15.6, score] }).rating, rating, String(score));
+  assert.throws(() => parseFearGreed({ ...series, asOf: "2026-11-26T01:59:59" }), /update time is missing/);
+  assert.throws(() => parseFearGreed({ ...series, values: [15.6, 101] }), /not usable/);
+  assert.throws(() => parseFearGreed({ ...series, values: [15.6, "15"] }), /not usable/);
+  assert.throws(() => parseFearGreed({ ...series, dates: ["2026-11-25", "2026-11-27"] }), /not usable/);
 });
 
 test("the sentiment snapshot exposes only display data and retains the last reading across failed refresh and restart", async () => {

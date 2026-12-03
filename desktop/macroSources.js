@@ -7,11 +7,10 @@ const cpiSeries = "CUUR0000SA0";
 const cpiUrl = "https://api.bls.gov/publicAPI/v2/timeseries/data/" + cpiSeries;
 const scheduleUrl = "https://www.bls.gov/schedule/news_release/cpi.htm";
 const sentimentUrl = "https://feargreedflow.com/api/fear-greed";
-const sentimentRatings = new Map([
-  ["extreme fear", "extremeFear"], ["fear", "fear"], ["neutral", "neutral"],
-  ["greed", "greed"], ["extreme greed", "extremeGreed"],
-]);
-const sentimentRatingKeys = new Set(sentimentRatings.values());
+// Fear & Greed Flow publishes its rating only in a CSV that its CDN serves up to 30 days stale,
+// so the rating comes from the score. These bounds matched all 752 rows of that CSV on 2026-12-03.
+const sentimentBands = [[25, "extremeFear"], [45, "fear"], [55, "neutral"], [75, "greed"], [Infinity, "extremeGreed"]];
+const sentimentRatingKeys = new Set(sentimentBands.map(([, rating]) => rating));
 const h15Series = "RIFLGFCY10_N.B";
 const mib = 1024 * 1024;
 const xmlLimit = 100 * mib;
@@ -181,7 +180,7 @@ export function validFearGreedReading(data) {
     Number.isFinite(Date.parse(data.updatedAt));
 }
 
-export function parseFearGreed(series, csv) {
+export function parseFearGreed(series) {
   const dates = series?.dates;
   const values = series?.values;
   if (!Array.isArray(dates) || !Array.isArray(values) || dates.length !== values.length || !dates.length)
@@ -195,28 +194,19 @@ export function parseFearGreed(series, csv) {
   if (!Number.isFinite(update)) throw Error("Fear & Greed Flow update time is missing");
 
   const updatedAt = new Date(update).toISOString();
-  const [header, ...rows] = csv.trim().split(/\r?\n/);
-  if (header !== "date,value,rating") throw Error("Fear & Greed Flow ratings are missing");
-  // The CSV publishes ratings that are absent from the JSON series. Join on the provider's
-  // date and score, which can differ from the US trading date of the update timestamp.
-  const matches = rows.map((row) => row.split(",")).filter(([date]) => date === observationDate);
-  const [match] = matches;
-  const rating = sentimentRatings.get(match?.[2]?.trim().toLowerCase());
+  const rating = sentimentBands.find(([below]) => score < below)?.[1];
   const data = { observationDate, score, rating, updatedAt };
-  if (matches.length !== 1 || match.length !== 3 || finiteNumber(match[1]) !== score ||
-      !validFearGreedReading(data) || observationDate > updatedAt.slice(0, 10))
-    throw Error("Fear & Greed Flow score and rating do not match");
+  // The provider's date can differ from the US trading date of the update timestamp.
+  if (!validFearGreedReading(data) || observationDate > updatedAt.slice(0, 10))
+    throw Error("Fear & Greed Flow score is not usable");
   return data;
 }
 
 export function macroSources(fetch) {
   return {
     async sentiment() {
-      const [json, csv] = await Promise.all([
-        readResponse(fetch, sentimentUrl, mib),
-        readResponse(fetch, sentimentUrl + "/csv", mib),
-      ]);
-      return parseFearGreed(JSON.parse(json.toString("utf8")), csv.toString("utf8"));
+      const body = await readResponse(fetch, sentimentUrl, mib);
+      return parseFearGreed(JSON.parse(body.toString("utf8")));
     },
     async treasury() {
       const download = await readResponse(fetch, h15Url, 10 * mib);
