@@ -192,12 +192,15 @@ test("on a valuation date after the latest close, both pages measure through the
   const statement = { account: webull, date: demoDay, cash: { AUD: "7600" }, flowsReviewed: true };
   statement.positions = [{ symbol: "A200", quantity: "200" }, { symbol: "BHP", quantity: "150" }];
   compareStatement(db, statement, true);
-  const today = new Date().toISOString().slice(0, 10);
+  // A fixed valuation date three weeks after the last sample close, so the result does not depend on the day the test runs.
+  const date = "2026-11-22";
   const ids = ["demo-ibkr", "demo-webull"];
+  const pages = async (to, period) => {
+    const overview = await dashboard(db, { ids, date: to, period });
+    return { overview, review: portfolioReview(db, { ids, to, period }), s: overview.summary };
+  };
   for (const period of ["mtd", "3m", "ytd", "1y", "all"]) {
-    const overview = await dashboard(db, { ids, date: today, period });
-    const review = portfolioReview(db, { ids, to: today, period });
-    const s = overview.summary;
+    const { overview, review, s } = await pages(date, period);
     for (const value of [overview.pnl, overview.flows, s.twr, s.drawdown?.depth]) assert.equal(typeof value, "number", period);
     // The sample closes end on Friday 2026-10-30; the weekend after it is still valued on them.
     assert.ok(s.asOf < "2026-11-02" && s.valuedThrough < "2026-11-02", period);
@@ -206,6 +209,15 @@ test("on a valuation date after the latest close, both pages measure through the
       [review.money.gain, review.money.flows, review.metrics.portfolio.totalReturn, review.metrics.portfolio.asOf],
     );
   }
+  // A month that starts after the last close has no valued close of its own: both pages carry
+  // the last close through the valuation date and report no change.
+  const { overview, review, s } = await pages("2026-12-03", "mtd");
+  assert.deepEqual([s.asOf, s.valuedThrough, overview.pnl, overview.flows, s.twr], ["2026-12-03", "2026-12-03", 0, 0, 0]);
+  assert.deepEqual(
+    [review.money.gain, review.money.flows, review.metrics.portfolio.totalReturn, review.metrics.portfolio.asOf],
+    [0, 0, 0, "2026-12-03"],
+  );
+  assert.deepEqual(overview.valuation, (await pages(date, "mtd")).overview.valuation);
 });
 
 test("an open reconciliation check leaves the period valued from the local ledger on both pages", async (t) => {
@@ -213,7 +225,7 @@ test("an open reconciliation check leaves the period valued from the local ledge
   await seedDemo(db);
   const ids = ["demo-ibkr", "demo-webull"];
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sp_checks").get().n, 1);
-  const date = new Date().toISOString().slice(0, 10);
+  const date = "2026-11-22";
   const overview = await dashboard(db, { ids, date, period: "mtd" });
   const review = portfolioReview(db, { ids, to: date, period: "mtd" });
   for (const value of [overview.pnl, overview.flows, overview.summary.twr, overview.summary.drawdown?.depth])
