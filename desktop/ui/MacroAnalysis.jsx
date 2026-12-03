@@ -632,7 +632,14 @@ export function MacroAnalysis() {
       }
     }
     void load();
-    const timer = setInterval(readCache, 60_000);
+    // The main process fetches only the sources that are due, so this also retries a failed source.
+    const timer = setInterval(async () => {
+      const next = await api.refreshMacroMarket().catch(() => null);
+      if (active) {
+        if (next) setSnapshot(next);
+        setClock(Date.now());
+      }
+    }, 60_000);
     return () => {
       active = false;
       clearInterval(timer);
