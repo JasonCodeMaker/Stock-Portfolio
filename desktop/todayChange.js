@@ -1,5 +1,5 @@
 // 今日变动 on the net-value basis of ADR 0005: the investment gain of one day, from the previous
-// close to the latest close at which the whole portfolio can be valued, in AUD. The portfolio,
+// close to the valuation date's close (ADR 0007), in AUD. The portfolio,
 // each account and each security row use the same two closes, so the amounts add up; a security
 // row's 涨跌幅 is instead the price change of its listing in the trading currency.
 import Decimal from "decimal.js";
@@ -58,25 +58,15 @@ export function addPriorWeights(context, date, securities, currentTotal) {
   }
 }
 
-// The latest close on or before the valuation date valued on its own closes and rates (as the
-// period engine states its results), or else the latest valued close, and the close before it.
+// The latest close on or before the valuation date that can be valued, and the close before it.
+// A market with no close of its own for that day yet counts at its latest close and rate.
 function changeDays(context, date) {
-  let latest = null,
-    carried = null,
-    previous = null;
+  let latest = null;
   for (const close of closesBefore(context, date)) {
-    if (latest) {
-      previous = close.date;
-      break;
-    }
-    if (close.view.total == null) continue;
-    if (!close.view.stale.length) latest = close.date;
-    else carried ??= close;
+    if (latest) return { latest, previous: close.date };
+    if (close.view.total != null) latest = close.date;
   }
-  if (latest) return { latest, previous };
-  if (!carried) return null;
-  const earlier = closesBefore(context, shiftDay(carried.date, -1)).next().value;
-  return { latest: carried.date, previous: earlier?.date ?? null };
+  return latest ? { latest, previous: null } : null;
 }
 
 // The gain from the close of `from` to the close of `to`, net of external flows in between,

@@ -149,7 +149,7 @@ test("a missing close or FX rate mid-period carries the latest known one forward
   near(review(monday, tuesday).metrics.portfolio.totalReturn, 0.1);
 });
 
-test("weekends and US exchange holidays carry closes but use current FX; results stand as of the last session with its own close", (t) => {
+test("weekends and US exchange holidays carry closes but use current FX; results are stated as of the valuation date", (t) => {
   const { db, account, anchor, level, review } = fixture(t);
   const stock = resolveAsset(db, { symbol: "ABC", exchangeMic: "XNAS" }, "USD");
   const friday = "2025-02-14",
@@ -170,13 +170,13 @@ test("weekends and US exchange holidays carry closes but use current FX; results
   near(on("2025-02-16").portfolio, 0);
   near(on(holiday).portfolio, 0.1);
   near(on(holiday).SP500TR, 0.1);
-  // The open Tuesday has no close yet: it carries Friday's, and results stay as of Monday.
+  // The open Tuesday has no close yet: it carries Friday's, and results are stated as of Tuesday.
   near(on(open).portfolio, 0.1);
   near(on(open).SP500TR, 0.1);
-  assert.deepEqual([r.metrics.portfolio.asOf, r.metrics.SP500TR.asOf], [holiday, holiday]);
+  assert.deepEqual([r.metrics.portfolio.asOf, r.metrics.SP500TR.asOf], [open, open]);
 });
 
-test("underperformance and benchmark drawdowns end on the latest comparable close", (t) => {
+test("underperformance and benchmark drawdowns run through the valuation date on carried index levels", (t) => {
   const { db, account, anchor, event, level, review } = fixture(t);
   const yearEnd = "2025-12-31";
   anchor(account, "2024-12-31", { AUD: 1000 });
@@ -194,15 +194,16 @@ test("underperformance and benchmark drawdowns end on the latest comparable clos
   near(r.metrics.portfolio.totalReturn, 0.2);
   near(r.metrics.portfolio.annualised, 0.2);
   const sp = r.metrics.SP500TR;
-  near(sp.gap, -0.1);
-  assert.equal(sp.asOf, tuesday);
-  assert.equal(sp.annualised, null);
+  // The index has no level after Tuesday: its latest one stands through the year end.
+  near(sp.gap, 0.1);
+  assert.equal(sp.asOf, yearEnd);
+  near(sp.annualised, 0.1);
   assert.deepEqual(
     [sp.longestUnderperformance.from, sp.longestUnderperformance.to, sp.longestUnderperformance.status],
-    [tuesday, tuesday, "open"],
+    [tuesday, wednesday, "recovered"],
   );
   assert.equal(r.metrics.XNDX.longestUnderperformance.to, yearEnd);
-  assert.equal(r.benchmarkDrawdowns.SP500TR.at(-1).date, tuesday);
+  assert.equal(r.benchmarkDrawdowns.SP500TR.at(-1).date, yearEnd);
   near(r.benchmarkDrawdowns.XNDX.at(-1).drawdown, 130 / 135 - 1);
 });
 
@@ -300,7 +301,7 @@ test("benchmark refresh validates series identity, preserves good caches on part
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sp_benchmark_levels").get().n, 3);
 });
 
-test("results are measured from the eve of the first record and stated as of the latest valued close", (t) => {
+test("results are measured from the eve of the first record and stated as of the valuation date", (t) => {
   const { db, account, event, level, review } = fixture(t);
   const stock = resolveAsset(db, { symbol: "ABC", exchangeMic: "XASX" }, "AUD");
   event(tuesday, "DEPOSIT", 1000);
@@ -313,7 +314,7 @@ test("results are measured from the eve of the first record and stated as of the
     level("XNDX", date, 200);
   });
   // The period moves to the first record on Tuesday and is measured from Monday, when nothing
-  // was held yet. Thursday's close has not arrived.
+  // was held yet. Thursday's close has not arrived, so Thursday is valued at Wednesday's.
   const r = review(monday, thursday);
   assert.deepEqual([r.from, r.requested, r.origin], [tuesday, monday, monday]);
   assert.deepEqual(
@@ -322,13 +323,13 @@ test("results are measured from the eve of the first record and stated as of the
   );
   assert.equal(r.points[0].SP500TR, 0);
   near(r.points[3].SP500TR, 0.1);
-  assert.equal(r.metrics.portfolio.asOf, wednesday);
+  assert.equal(r.metrics.portfolio.asOf, thursday);
   near(r.metrics.portfolio.totalReturn, 0.1);
   near(r.metrics.portfolio.maxDrawdown, 0);
-  // The comparison uses the latest close both sides can be measured at.
-  assert.equal(r.metrics.SP500TR.asOf, wednesday);
-  near(r.metrics.SP500TR.totalReturn, 0.05);
-  near(r.metrics.SP500TR.gap, 0.05);
+  // The comparison runs through the valuation date as well.
+  assert.equal(r.metrics.SP500TR.asOf, thursday);
+  near(r.metrics.SP500TR.totalReturn, 0.1);
+  near(r.metrics.SP500TR.gap, 0);
   near(r.metrics.SP500TR.portfolioReturn, 0.1);
   assert.deepEqual(r.money, { start: 0, end: 1100, flows: 1000, gain: 100 });
   assert.equal(r.needsData, true);

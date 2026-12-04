@@ -397,16 +397,12 @@ export function summarizePeriod(context, { to, period, from }) {
       outages.push(outage);
     }
   }
-  // Whether each close was valued on that day's own closes and rates, not carried ones.
-  const fresh = { portfolio: [] };
-  for (const b of series) fresh[b.id] = [];
   for (const { date, view, flows } of days) {
     for (const id of view.missingAssets) assets.add(id);
     const measured = date >= origin;
     const portfolio = measured ? twr(view.total, flows, date === origin) : null;
     const flow = flows ? flows.deposit.minus(flows.withdrawal).toNumber() : null;
     const point = { date, portfolio, value: view.total, flow, gaps: {} };
-    fresh.portfolio.push(view.total != null && !view.stale.length);
     const comma = tMain("common.comma");
     const issue =
       view.problems.join(comma) ||
@@ -426,7 +422,6 @@ export function summarizePeriod(context, { to, period, from }) {
       if (date === origin) bases[b.id] = audLevel;
       point[b.id] = measured && audLevel && bases[b.id] ? audLevel.div(bases[b.id]).minus(1).toNumber() : null;
       point.gaps[b.id] = portfolio != null && point[b.id] != null ? portfolio - point[b.id] : null;
-      fresh[b.id].push(Boolean(levelFresh && fxFresh));
       recordGap(
         b.id,
         !levelFresh
@@ -446,22 +441,19 @@ export function summarizePeriod(context, { to, period, from }) {
     }
     points.push(point);
   }
-  // Results are stated as of the latest close valued on its own closes and rates, so a session
-  // that has not closed yet, or a quote still to arrive, leaves the period's results in place.
-  // When no later close has them all, results run through the latest close with carried values.
+  // Results are stated as of the valuation date. A market with no close of its own for that day
+  // yet is valued at its latest close and rate, which is its current price on that date.
   const first = Math.max(
     0,
     points.findIndex((p) => p.date === origin),
   );
-  const latestIndex = (known, ...ids) => {
-    const i = points.findLastIndex((p, j) => known(p) && ids.every((id) => fresh[id][j]));
-    if (i > first) return i;
-    const carried = points.findLastIndex(known);
-    return carried > first ? carried : -1;
+  const latestIndex = (known) => {
+    const i = points.findLastIndex(known);
+    return i > first ? i : -1;
   };
   // Count calendar days from the measured start through the latest measurable return.
   const measuredFrom = origin > range.from ? origin : range.from;
-  const own = latestIndex((p) => p.portfolio != null, "portfolio");
+  const own = latestIndex((p) => p.portfolio != null);
   const asOf = own < 0 ? null : points[own].date;
   const measuredDays = asOf ? daysBetween(measuredFrom, asOf) + 1 : 0;
   const path = own < 0 ? null : drawdown(points, "portfolio", first, own);
@@ -472,8 +464,8 @@ export function summarizePeriod(context, { to, period, from }) {
   const versus = {};
   for (const { id } of series) {
     // Portfolio and benchmark are compared on the latest close both can be measured at.
-    const shared = latestIndex((p) => p.gaps[id] != null, "portfolio", id);
-    const i = shared >= 0 ? shared : latestIndex((p) => p[id] != null, id);
+    const shared = latestIndex((p) => p.gaps[id] != null);
+    const i = shared >= 0 ? shared : latestIndex((p) => p[id] != null);
     const totalReturn = i < 0 ? null : points[i][id];
     const asOf = i < 0 ? null : points[i].date;
     const indexDays = asOf ? daysBetween(measuredFrom, asOf) + 1 : 0;
@@ -493,7 +485,7 @@ export function summarizePeriod(context, { to, period, from }) {
   }
   // A break in the return chain can prevent a time-weighted return while both
   // endpoints and every external flow still support an absolute AUD result.
-  const endIndex = latestIndex((p) => p.value != null, "portfolio");
+  const endIndex = latestIndex((p) => p.value != null);
   let net = D(0),
     netKnown = endIndex > first;
   for (const p of points.slice(first + 1, endIndex + 1)) {
