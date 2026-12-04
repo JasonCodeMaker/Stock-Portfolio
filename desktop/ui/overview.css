@@ -210,6 +210,8 @@
 .holding-id .holding-dot { display: inline-block; margin: 0; width: 8px; height: 8px; border-radius: 2px; }
 .holding-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .holding-value { font-weight: 600; }
+.kpi .k:has(> .close-badge) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.kpi .k > .close-badge { flex: none; white-space: nowrap; }
 .close-badge, .weight-badge, .attribution > span { padding: 1px 6px; font-size: 11px; border-radius: 4px; background: var(--surface2); color: var(--l2); }
 .weight-badge.up, .weight-badge.down { background: color-mix(in srgb, currentColor 10%, var(--surface)); }
 .weight-badge.up { color: var(--up); }

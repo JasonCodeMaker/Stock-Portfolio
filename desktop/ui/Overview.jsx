@@ -328,7 +328,14 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     ),
     periodGain: (
       <Metric
-        label={t("overview.periodGain", { period: span })}
+        label={<>
+          <span>{t("overview.periodGain", { period: span })}</span>
+          {period?.valuedThrough && (
+            <small className="close-badge" title={period.valuedThrough}>
+              {t("review.asOfClose", { date: period.valuedThrough.slice(5).replace("-", "/") })}
+            </small>
+          )}
+        </>}
         value={<Delta amount={period?.gain} currency={false} />}
         caption={t("overview.openingCaption", { value: amount(period?.startValue) })}
       />
