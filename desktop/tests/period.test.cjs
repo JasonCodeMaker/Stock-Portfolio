@@ -204,6 +204,10 @@ test("on a valuation date after the latest close, both pages measure through the
     for (const value of [overview.pnl, overview.flows, s.twr, s.drawdown?.depth]) assert.equal(typeof value, "number", period);
     // The sample closes end on Friday 2026-10-30; the weekend after it is still valued on them.
     assert.ok(s.asOf < "2026-11-02" && s.valuedThrough < "2026-11-02", period);
+    // The asset trend ends at that close, where it states the same gain as the period result.
+    const end = overview.points.at(-1);
+    assert.equal(end.date, s.valuedThrough, period);
+    near(end.gain, overview.pnl);
     assert.deepEqual(
       [overview.pnl, overview.flows, s.twr, s.asOf],
       [review.money.gain, review.money.flows, review.metrics.portfolio.totalReturn, review.metrics.portfolio.asOf],
