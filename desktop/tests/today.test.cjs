@@ -178,16 +178,16 @@ test("daily changes over a period add up to its investment gain and chain to its
   near(monday.today.securities.find((r) => r.label === "XYZ").change, 200);
 });
 
-test("before every listing has closed, the daily change stays on the latest close valued on its own data", async (t) => {
+test("before every listing has closed, the daily change is stated on the valuation date at each market's latest close", async (t) => {
   const { db, asx, ids } = fixture(t);
   // Wednesday's ASX close and rate are in; the US close is not yet.
   savePrice(db, asx, "2025-02-12", 24, "close");
   savePrice(db, "FX:USD/AUD", "2025-02-12", 1.55, "close");
   const { today } = await dashboard(db, { ids, date: "2025-02-12", period: "mtd" });
-  assert.deepEqual([today.date, today.previous], ["2025-02-11", "2025-02-10"]);
+  assert.deepEqual([today.date, today.previous], ["2025-02-12", "2025-02-11"]);
 });
 
-test("an ASX holding uses its own quote while the portfolio waits for US closes", async (t) => {
+test("an ASX holding uses its own quote and the daily change is stated on the valuation date before US closes", async (t) => {
   const { db, ids, a, asx, us } = fixture(t);
   db.prepare("UPDATE sp_anchors SET positions=? WHERE account=?").run(JSON.stringify({ [asx]: 50 }), a);
   for (const [date, price] of [["2026-11-19", 73.40], ["2026-11-20", 71.33]]) {
@@ -208,8 +208,9 @@ test("an ASX holding uses its own quote while the portfolio waits for US closes"
   let d = await read();
   const row = d.rows.find((r) => r.ticker === "XYZ");
   assert.equal(Number(row.price), 70.89);
-  assert.equal(d.today.date, "2026-11-20");
-  near(holding(d).today.change, -103.50);
+  // The daily change counts confirmed closes only: Monday carries Friday's close until its own arrives.
+  assert.equal(d.today.date, date);
+  near(holding(d).today.change, 0);
   for (const quote of [row.quoteChange, holding(d).quoteChange]) {
     assert.equal(quote.date, date);
     near(quote.change, 70.89 / 71.33 - 1);

@@ -332,7 +332,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
           <span>{t("overview.periodGain", { period: span })}</span>
           {period?.valuedThrough && (
             <small className="close-badge" title={period.valuedThrough}>
-              {t("review.asOfClose", { date: period.valuedThrough.slice(5).replace("-", "/") })}
+              {t("overview.daily.asOf", { date: period.valuedThrough.slice(5).replace("-", "/") })}
             </small>
           )}
         </>}

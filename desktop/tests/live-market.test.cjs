@@ -68,7 +68,8 @@ test("latest closes and daily FX determine current valuation while old intraday 
   const asx = data.rows.find((r) => r.assetId === au.id), american = data.rows.find((r) => r.assetId === us.id);
   assert.deepEqual([asx.price, asx.marketQuote.day, asx.marketQuote.status, asx.quoteChange.amount], ["70.89", monday, "close", -22]);
   assert.deepEqual([american.price, american.marketQuote.day, american.fx], ["100", prior, "1.5"]);
-  assert.equal(data.today.date, prior);
+  assert.equal(data.today.date, monday);
+  assert.equal(data.today.change, data.currentMarket.recentCloseChange.total);
   assert.equal(data.valuation.total, 5344.5);
   assert.equal(data.currentMarket.recentCloseChange.total, -22);
   assert.equal(data.currentMarket.fx.impact, 0);
@@ -113,7 +114,7 @@ test("on 24 November in Brisbane each market uses its own latest close and daily
   assert.equal(historical.currentMarket, null);
   assert.deepEqual([historical.fx.exposureUsd, historical.fx.sensitivity, historical.fx.periodRateChange,
     historical.fx.impact, historical.fx.quote.day], [1200, 18, 0, 0, prior]);
-  assert.equal(data.today.date, monday);
+  assert.equal(data.today.date, tuesday);
 
   const onlyAud = await dashboard(db, { ...options, ids: [a] });
   assert.equal(onlyAud.currentMarket.recentCloseChange.total, 55.5);

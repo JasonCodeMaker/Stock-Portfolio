@@ -1006,8 +1006,8 @@ export async function dashboard(db, options = {}) {
   let basis = null,
     invested = D(0),
     nextFlow = 0;
-  // The trend ends at the close the period's results are stated at, so its last point and the
-  // period investment gain are one valuation. A later day on carried closes is not drawn.
+  // The trend ends at the day the period's results are stated at, so its last point and the
+  // period investment gain are one valuation.
   const drawn = (p) => !summary.valuedThrough || p.date <= summary.valuedThrough;
   const points = (summary?.points || []).filter(drawn).map((p) => {
     if (p.date === summary.origin) basis = p.value == null ? null : D(p.value);

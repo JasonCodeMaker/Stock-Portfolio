@@ -164,7 +164,7 @@ async function skipOnboarding(page) {
     const australianIvv = page.getByRole("dialog", { name: "IVV", exact: true });
     await australianIvv.getByText("报价涨跌 · 2026-11-23", { exact: true }).waitFor();
     await australianIvv.getByText(/−A\$22\.00.*−0\.62%/).waitFor();
-    await australianIvv.getByRole("row", { name: /收盘贡献.*2026-11-20.*−A\$103\.50/ }).waitFor();
+    await australianIvv.getByRole("row", { name: /收盘贡献.*2026-11-23.*−A\$22\.00/ }).waitFor();
 
     console.log("Overview and holdings security details, valuation-date links, quote currency, ASX quote change, keyboard navigation and cost repair verified.");
   } finally {

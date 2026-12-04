@@ -100,7 +100,7 @@ test("a period of a full year has an annualised return and a drawdown with its p
   assert.equal(month.drawdownSeries, null);
 });
 
-test("annualisation requires a year of measurable returns through the latest close", (t) => {
+test("annualisation requires a year of measurable returns through the valuation date", (t) => {
   const { db, account, event } = book(t);
   const a = account("A", "2024-12-31", 1000);
   const asset = resolveAsset(db, { symbol: "ABC", exchangeMic: "XASX" }, "AUD");
@@ -109,10 +109,13 @@ test("annualisation requires a year of measurable returns through the latest clo
   savePrice(db, asset, "2025-12-29", 120, "close");
 
   const summary = periodSummary(db, { ids: [a], to: "2025-12-31", period: "1y" });
-  assert.equal(summary.asOf, "2025-12-29");
+  // The last two days carry the close of 29 December and count towards the year.
+  assert.equal(summary.asOf, "2025-12-31");
   near(summary.twr, 0.2);
-  assert.equal(summary.measuredDays, 363);
-  assert.equal(summary.annualised, null);
+  assert.equal(summary.measuredDays, 365);
+  near(summary.annualised, 0.2);
+  const short = periodSummary(db, { ids: [a], to: "2025-12-29", period: "1y" });
+  assert.deepEqual([short.asOf, short.measuredDays, short.annualised], ["2025-12-29", 364, null]);
 });
 
 test("the overview and the review report the same investment gain and time-weighted return for a period", async (t) => {
@@ -182,7 +185,7 @@ test("the dashboard covers every active account when asked for all accounts", as
   assert.deepEqual([...(await dashboard(db, { ids: ["gone"], date: "2025-03-31" })).selected].sort(), [a, b].sort());
 });
 
-test("on a valuation date after the latest close, both pages measure through the latest valued close", async (t) => {
+test("on a valuation date after the latest close, both pages measure through the valuation date", async (t) => {
   const { db } = book(t);
   await seedDemo(db);
   // Reconcile the sample Webull statement, as the walkthrough does, so the ledger has no open check.
@@ -202,9 +205,9 @@ test("on a valuation date after the latest close, both pages measure through the
   for (const period of ["mtd", "3m", "ytd", "1y", "all"]) {
     const { overview, review, s } = await pages(date, period);
     for (const value of [overview.pnl, overview.flows, s.twr, s.drawdown?.depth]) assert.equal(typeof value, "number", period);
-    // The sample closes end on Friday 2026-10-30; the weekend after it is still valued on them.
-    assert.ok(s.asOf < "2026-11-02" && s.valuedThrough < "2026-11-02", period);
-    // The asset trend ends at that close, where it states the same gain as the period result.
+    // The sample closes end on Friday 2026-10-30; later days are valued on them.
+    assert.deepEqual([s.asOf, s.valuedThrough], [date, date], period);
+    // The asset trend ends on that day, where it states the same gain as the period result.
     const end = overview.points.at(-1);
     assert.equal(end.date, s.valuedThrough, period);
     near(end.gain, overview.pnl);
