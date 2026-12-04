@@ -1,7 +1,7 @@
 {
   "name": "stock-portfolio-desktop",
   "productName": "Stock Portfolio",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "private": true,
   "description": "Local investment portfolio, allocation and broker reconciliation for Windows",
   "author": "Stock Portfolio",
