@@ -159,9 +159,13 @@
   }
   .breakdown-track { grid-column: 1 / -1; margin: 0; }
 }
+/* Text links get a 26px-tall target; the inline padding is cancelled by margin so the text stays put. */
 .overview .overview-all {
-  padding: 0;
+  min-height: 26px;
+  padding: 0 6px;
+  margin-inline: -6px;
   border: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--accent);
   font: inherit;
@@ -198,12 +202,13 @@
 .holding-value { font-weight: 600; }
 .kpi .k:has(> .close-badge) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
 .kpi .k > .close-badge { flex: none; white-space: nowrap; }
-.close-badge, .attribution > span { padding: 1px 6px; font-size: 11px; border-radius: 4px; background: var(--surface2); color: var(--l2); }
+.close-badge, .attribution > span { padding: 1px 6px; font-size: 12px; border-radius: 4px; background: var(--surface2); color: var(--l2); }
 .account-block { display: grid; gap: 7px; padding: 12px 0; border-top: 1px solid var(--sep); }
 .account-block:last-child { padding-bottom: 0; }
 .account-name { flex: 1 1 9em; overflow-wrap: anywhere; }
 .account-share { height: 3px; }
-.account-share i { background: var(--accent); }
+/* A share is a figure, so its bar is neutral ink: Ledger Green marks action and "my portfolio" only. */
+.account-share i { background: var(--l3); }
 .account-change { font-size: 13px; }
 .account-balance { margin-left: auto; }
 .overview .fx-head, .overview .account-block > .split { align-items: center; }

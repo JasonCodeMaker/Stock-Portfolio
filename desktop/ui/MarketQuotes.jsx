@@ -1,6 +1,7 @@
 import React from "react";
-import { aud, Delta, fmt, Modal, pct, signedAud } from "./common";
+import { aud, Delta, fmt, pct, signedAud } from "./common";
 import { tMain, useI18n } from "./i18n.jsx";
+import { Detail } from "./Shell";
 import { Labelled } from "./Terms";
 
 const formatters = new Map();
@@ -79,10 +80,11 @@ export function FxCard({ fx, span, open, info }) {
   );
 }
 
+// Read-only detail read against the page, so it opens where the asset detail does (DESIGN Inspector-or-Dialog).
 export function FxPanel({ fx, periodGain, close }) {
   const { t, sourceLabel } = useI18n();
   return (
-    <Modal title={t("fx.cardTitle")} close={close} wide>
+    <Detail title={t("fx.cardTitle")} onClose={close} wide>
       <section className="fx-panel">
         <div className="row">
           <b>{rateText(fx.quote, t)}</b>
@@ -122,6 +124,6 @@ export function FxPanel({ fx, periodGain, close }) {
           </table>
         </div>
       </section>
-    </Modal>
+    </Detail>
   );
 }

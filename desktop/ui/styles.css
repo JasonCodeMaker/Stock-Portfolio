@@ -601,6 +601,10 @@ summary {
   display: inline-block;
   margin-inline-end: 3px;
 }
+/* A KPI that is only a rate keeps the figure weight; the lighter em is for a rate after an amount. */
+.kpi .v .delta.rate-only em {
+  font-weight: inherit;
+}
 th.num,
 td.num,
 .table-scroll :is(th, td).num {

@@ -116,6 +116,94 @@ async function verifyDailyHierarchy(app, page) {
 }
 
 // Daily copy names what it shows, and every figure's label leads to its definition.
+// Daily consistency: AUD figures carry A$ and cents, the TWR keeps the KPI weight, colours follow the
+// series order and the Two Greens Rule, FX detail opens in the inspector, and the period keys rove.
+async function verifyDailyConsistency(app, page) {
+  const money = /^[+−]?A\$\d{1,3}(,\d{3})*\.\d\d$/;
+  const figure = (text) => text.replace(/^[▲▼]\s*/, "").replace(/\s*（.*$/, "").trim();
+  const texts = async (selector) => (await page.locator(selector).allInnerTexts()).map(figure);
+  const amounts = [
+    ...(await texts(".daily-assets .overview-total .d .delta")),
+    ...(await texts(".daily-composition dd strong")),
+    ...(await texts(".daily-period .kpi .v")).filter((_, i) => i !== 1),
+    ...(await texts(".daily-period .overview-breakdown dd")),
+    ...(await texts(".daily-close-drivers summary strong, .daily-close-drivers .daily-impact-amount")),
+  ];
+  assert.ok(amounts.length >= 12 && amounts.every((v) => money.test(v)), amounts.join(" | "));
+
+  const style = await page.evaluate(() => {
+    const css = (selector, prop) => getComputedStyle(document.querySelector(selector))[prop];
+    const token = (name) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    };
+    const kpis = [...document.querySelectorAll(".daily-period .kpi .v")];
+    return {
+      gainWeight: getComputedStyle(kpis[0]).fontWeight,
+      twrWeight: getComputedStyle(kpis[1].querySelector("em")).fontWeight,
+      firstDot: css(".daily-positions .holding-dot", "backgroundColor"),
+      firstSegment: css(".daily-positions .concentration-track i", "backgroundColor"),
+      share: css(".daily-assets .account-share i", "backgroundColor"),
+      badge: [...document.querySelectorAll(".overview .close-badge")].map((b) => getComputedStyle(b).fontSize),
+      links: [...document.querySelectorAll(".daily-groups .overview-all")].filter((b) => !b.closest(".daily-gain-gap"))
+        .map((b) => b.getBoundingClientRect().height),
+      s1: token("--s1"), s2: token("--s2"), accent: token("--accent"),
+    };
+  });
+  assert.equal(style.twrWeight, style.gainWeight, "the TWR figure keeps the KPI weight");
+  assert.equal(style.firstDot, style.s2, "the largest holding takes series 2; series 1 is the portfolio");
+  assert.equal(style.firstSegment, style.s2, "holding hues are not greyed in the daily layout");
+  assert.notEqual(style.share, style.accent, "the account share bar does not use Ledger Green");
+  assert.ok(style.badge.every((size) => parseFloat(size) >= 12), style.badge.join());
+  assert.ok(style.links.length >= 4 && style.links.every((h) => h >= 25.5), style.links.join());
+
+  // The investment-gain line is the portfolio series, not ink.
+  const trendSeg = page.locator(".daily-assets .overview-trend .seg button");
+  await trendSeg.nth(1).click();
+  const stroke = await page.locator(".overview-trend svg[role=img] path[stroke-width='2']").first()
+    .evaluate((path) => getComputedStyle(path).stroke);
+  assert.equal(stroke, style.s1);
+  await trendSeg.nth(0).click();
+
+  // FX by-account detail opens where the asset detail does: the inspector at 21:9, focus returns on close.
+  await resizeContent(app, page, 3440, 1440);
+  const byAccount = page.locator(".daily-period .overview-fx").getByRole("button", { name: /分账户明细/ });
+  await byAccount.click();
+  const inspector = page.locator('aside.insp[aria-label="汇率影响"]');
+  await inspector.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  await inspector.getByRole("button", { name: "关闭", exact: true }).click();
+  await inspector.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.closest(".overview-fx") && document.activeElement.tagName === "BUTTON");
+  await resizeContent(app, page, 1366, 768);
+
+  // Period presets: one tab stop, ←/→/Home/End move focus without choosing, and 自定义… opens a range.
+  const period = page.locator(".overview > .period-row");
+  const buttons = period.locator(".seg > button");
+  assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.tabIndex)), [-1, -1, -1, -1, -1, 0, -1, -1, -1]);
+  await period.getByRole("button", { name: "今年以来", exact: true }).focus();
+  const focused = () => page.evaluate(() => document.activeElement.textContent);
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await focused(), "近一年");
+  await page.keyboard.press("End");
+  assert.equal(await focused(), "自定义…");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await focused(), "本日");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await focused(), "自定义…");
+  assert.equal(await period.getByRole("button", { name: "今年以来", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Enter");
+  await period.getByLabel("期间起点").waitFor();
+  assert.equal(await period.getByLabel("期间起点").inputValue(), "2026-09-30");
+  assert.equal(await page.locator(".daily-period .kpi .k").nth(1).innerText(), "期间时间加权收益率");
+  await period.getByRole("button", { name: "今年以来", exact: true }).click();
+  await period.getByLabel("期间起点").waitFor({ state: "detached" });
+}
+
 async function verifyDailyCopy(page) {
   // The heading counts the holdings listed; the sample has four.
   await page.getByRole("region", { name: "前 4 大持仓", exact: true }).getByText("前 4 合计").waitFor();
@@ -225,6 +313,7 @@ async function verifyLayoutChoice(app, page) {
   assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
   await verifyDailyCopy(page);
   await verifyDailyHierarchy(app, page);
+  await verifyDailyConsistency(app, page);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
   assert.equal((await gaps.innerText()).replace(/\s+/g, " "), "持仓盈亏 1 项持仓缺成本：BHP › 3/4 项已知 +A$5,900.00");
@@ -384,18 +473,20 @@ async function verifyLayoutChoice(app, page) {
     await australia.getByText("澳股 11/24 15:11").waitFor();
     assert.match(await australia.innerText(), /\+A\$55\.50.*股价.*纯澳元 · 无汇兑/s);
     assert.equal(await accounts.locator(".account-change em").count(), 0, "a recent-close change is not a TWR");
-    assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+60\.00.*汇率.*\+24\.80/s);
+    assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+A\$60\.00.*汇率.*\+A\$24\.80/s);
+    assert.equal(await america.locator(".close-badge").evaluate((b) => getComputedStyle(b).fontSize), "12px");
     await verifyEnglishLayout(app, page);
     assert.match(await america.locator(".close-badge").getAttribute("title"), /布里斯班时间 · 按当前持仓和现金计算/);
     assert.match(await fx.innerText(), /US\$ 1,240\.00.*组合约变动 ±A\$19.*最近收盘汇率变动.*\+A\$24\.80.*\+1\.33%/s);
     await fx.getByRole("button", { name: /分账户明细/ }).click();
-    await page.getByRole("dialog", { name: "汇率影响" }).getByText(/上一笔日汇率 2026-11-20.*1\.5000/).waitFor();
+    const fxDetail = page.locator(':is(dialog[open], aside.insp)[aria-label="汇率影响"]');
+    await fxDetail.getByText(/上一笔日汇率 2026-11-20.*1\.5000/).waitFor();
     await page.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
     await page.getByRole("button", { name: "关闭", exact: true }).click();
     await page.getByLabel("估值日").fill("2026-11-23");
     await accounts.getByText("收盘变动", { exact: true }).waitFor();
     await fx.getByRole("button", { name: /分账户明细/ }).click();
-    await page.getByRole("dialog", { name: "汇率影响" }).getByRole("row", { name: /US holdings.*US\$ 1,040\.00.*US\$ 200\.00/ }).waitFor();
+    await fxDetail.getByRole("row", { name: /US holdings.*US\$ 1,040\.00.*US\$ 200\.00/ }).waitFor();
     await page.getByRole("button", { name: "关闭", exact: true }).click();
     await page.evaluate(async () => {
       const account = await window.portfolio.account({ name: "Unvalued position", currency: "AUD" });

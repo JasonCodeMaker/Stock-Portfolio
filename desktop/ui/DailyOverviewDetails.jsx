@@ -4,8 +4,8 @@ import { aud, Delta, pct, shortDay, signedAud } from "./common";
 import { useI18n } from "./i18n";
 import { RecentCloseDates } from "./MarketQuotes";
 
-const digits = value => Math.round(value * 100) % 100 === 0 ? 0 : 2;
-const amount = (value, t) => Number.isFinite(value) ? aud(value, digits(value)) : t("overview.daily.unpriced");
+// Every overview amount keeps its cents, so figures of one kind line up digit for digit.
+const amount = (value, t) => Number.isFinite(value) ? aud(value, 2) : t("overview.daily.unpriced");
 
 export function AssetComposition({ d, onDetails }) {
   const { t } = useI18n();
@@ -141,7 +141,7 @@ export function CloseDrivers({ d }) {
   const zeroLabel = today?.securities?.some(row => row.change !== 0) ? "overview.daily.small" : "overview.daily.zero";
   const peak = Math.abs(rows?.[0]?.change ?? 0);
   const losses = rows?.some(row => row.change < 0);
-  const net = Number.isFinite(today?.change) ? signedAud(today.change, digits(today.change)) : t("overview.daily.unverified");
+  const net = Number.isFinite(today?.change) ? signedAud(today.change, 2) : t("overview.daily.unverified");
   return <details className="daily-close-drivers" open={open} onToggle={toggle}>
     <summary><span>{t("overview.daily.drivers")}</span><strong>{net}</strong></summary>
     {closes && <RecentCloseDates closes={closes}/>}
@@ -152,7 +152,7 @@ export function CloseDrivers({ d }) {
         <td className="daily-impact-cell" aria-hidden="true"><span className={"daily-impact-track" + (losses ? " split-axis" : "")}>
           <i className={row.change < 0 ? "fall" : "rise"} style={{width:(losses ? 50 : 100) * Math.abs(row.change) / peak + "%"}}/>
         </span></td>
-        <td className={"daily-impact-amount " + (row.change < 0 ? "loss" : "gain")}>{signedAud(row.change, digits(row.change))}</td>
+        <td className={"daily-impact-amount " + (row.change < 0 ? "loss" : "gain")}>{signedAud(row.change, 2)}</td>
       </tr>)}
     </tbody></table> : <p className="cap">{t(rows ? zeroLabel : "overview.daily.noClose")}</p>}
   </details>;

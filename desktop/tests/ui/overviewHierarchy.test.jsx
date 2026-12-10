@@ -37,7 +37,7 @@ describe("close drivers in the daily positions group", () => {
     globalThis.localStorage = { getItem: () => null, setItem: noop };
     const html = renderToStaticMarkup(<CloseDrivers d={d} />);
     expect(html).toMatch(/^<details class="daily-close-drivers" open="">/);
-    expect(text(<CloseDrivers d={d} />)).toContain("IVV +A$150 A200 +A$80 AAPL +A$50");
+    expect(text(<CloseDrivers d={d} />)).toContain("IVV +A$150.00 A200 +A$80.00 AAPL +A$50.00");
   });
 
   it("stays closed when the reader closed it before", () => {

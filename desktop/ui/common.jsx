@@ -52,7 +52,7 @@ export function Delta({ amount, rate, digits = 2, currency = true, rateUnit }) {
     direction = tone(basis, amount == null ? 4 : digits);
   if (basis == null) return <span className="delta">—</span>;
   return (
-    <span className={"delta " + direction}>
+    <span className={"delta " + direction + (amount == null ? " rate-only" : "")}>
       {direction && <i aria-hidden="true">{directionMark(direction)}</i>}
       {amount != null && (currency ? signedAud(amount, digits) : signedAud(amount, digits).replace("A$", ""))}
       {rate != null && <em>{amount != null ? t("common.openParen") + rateText(rate, rateUnit) + t("common.closeParen") : rateText(rate, rateUnit)}</em>}

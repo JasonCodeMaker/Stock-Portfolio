@@ -120,13 +120,25 @@ export function AsOf({ filters, onChange }) {
 export function PeriodControl({ filters, range, valuationDate, custom = false, days = false, onChange, children }) {
   const { t } = useI18n();
   const ranged = isCustom(filters);
+  // One tab stop for the whole set (the chosen period); ←/→, Home and End move between them.
+  const stop = ranged && custom ? periodPresets.length : Math.max(0, periodPresets.indexOf(filters.period));
+  const rove = (e) => {
+    const buttons = [...e.currentTarget.querySelectorAll(":scope > button")];
+    const at = buttons.indexOf(e.target);
+    if (at < 0) return;
+    const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    buttons[(next + buttons.length) % buttons.length].focus();
+  };
   return (
     <div className="row m0 period-row" role="group" aria-label={t("period.groupAria")}>
-      <span className="seg">
-        {periodPresets.map((k) => (
+      <span className="seg" onKeyDown={rove}>
+        {periodPresets.map((k, i) => (
           <button
             type="button"
             key={k}
+            tabIndex={i === stop ? 0 : -1}
             className={!ranged && filters.period === k ? "on" : ""}
             aria-pressed={!ranged && filters.period === k}
             onClick={() => onChange(choosePreset(filters, k))}
@@ -137,6 +149,7 @@ export function PeriodControl({ filters, range, valuationDate, custom = false, d
         {custom && (
           <button
             type="button"
+            tabIndex={stop === periodPresets.length ? 0 : -1}
             className={ranged ? "on" : ""}
             aria-pressed={ranged}
             onClick={() => !ranged && range && onChange(chooseRange(filters, range.from, range.to, valuationDate))}

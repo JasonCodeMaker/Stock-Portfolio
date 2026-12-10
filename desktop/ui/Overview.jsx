@@ -1,5 +1,5 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
-import { aud, Delta, Empty, fmt, pct, signedAud, signedPct } from "./common";
+import { aud, Delta, Empty, pct, signedAud, signedPct } from "./common";
 import { Detail, useMainChartHeight, useRowKeys, useShell } from "./Shell";
 import { SecurityDetail, selectedSecurity } from "./Cockpit";
 import { HoldingEditor } from "./HoldingEditor";
@@ -15,7 +15,8 @@ import { Labelled, TermDetail, TermInfo } from "./Terms";
 import "./overview.css";
 import "./overview-daily.css";
 
-const amount = (n) => fmt(n, 2);
+// A standalone AUD figure always carries A$ and its cents.
+const amount = (n) => aud(n, 2);
 // Axis amounts in the locale's own compact form (zh 12.7万, en 127k); the top tick carries the unit once.
 const axisFormats = new Map();
 export function axisAmount(v, intlLocale, { signed = false, unit = false } = {}) {
@@ -43,7 +44,7 @@ function AssetTrend({ points, view, onViewChange, daily }) {
   const [fit, height] = useMainChartHeight(aspect === "21:9" ? wideHeight : { max: 360 });
   const gain = view === "gain";
   const series = gain
-    ? [{ name: t("overview.series.gain"), values: points.map((p) => p.gain), color: "var(--l1)", width: 2, area: "sign" }]
+    ? [{ name: t("overview.series.gain"), values: points.map((p) => p.gain), color: seriesColor(0), width: 2, area: "sign" }]
     : [
         { name: t("overview.series.invested"), values: points.map((p) => p.invested), color: "var(--l3)", step: true, dash: "4 3" },
         { name: t("overview.series.value"), values: points.map((p) => p.value), color: seriesColor(0), width: 2 },
@@ -120,6 +121,9 @@ function AssetDetails({ d, onClose }) {
   );
 }
 
+// Series 1 is "my portfolio"; holdings take the rest of the fixed order, largest first.
+const holdingColor = (i) => seriesColor(i + 1);
+
 function TopHoldings({ top, total, unpriced, canStack, live, selected, openHolding, viewAll }) {
   const { t } = useI18n();
   const share = total > 0 ? top.reduce((sum, s) => sum + s.value, 0) / total : null;
@@ -137,7 +141,7 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
             <span>{t("overview.restAndCashShare", { pct: pct(Math.max(0, 1 - share)) })}</span></div>
           <div className="concentration-track">{top.map((s, i) =>
             <i key={s.key} title={s.ticker + " " + pct(s.value / total)}
-              style={{ width: Math.max(0, s.value / total) * 100 + "%", "--holding-color": "var(--s" + (i + 1) + ")" }} />
+              style={{ width: Math.max(0, s.value / total) * 100 + "%", "--holding-color": holdingColor(i) }} />
           )}</div>
         </div>}
         {/* Each figure sits under a visible column label; weight changes and detail live in the inspector. */}
@@ -152,7 +156,7 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
             {top.map((s, i) => (
               <tr key={s.key} data-row={s.key} className={selected === s.key ? "click sel" : "click"} onClick={() => openHolding(s.key)}>
                 <td className="holding-id"><span className="holding-line">
-                  <span className="holding-dot" style={{ "--holding-color": "var(--s" + (i + 1) + ")" }} />
+                  <span className="holding-dot" style={{ "--holding-color": holdingColor(i) }} />
                   <button type="button" className="ticker">{s.ticker}</button>
                   <span className="holding-name cap" title={s.name}>{s.name}</span>
                   <span className="holding-weight cap">{pct(total > 0 ? s.value / total : null)}</span>
@@ -196,9 +200,9 @@ function Accounts({ accounts, total, live, date }) {
             <div className="account-share"><i style={{ width: Math.max(0, Math.min(1, share ?? 0)) * 100 + "%" }} /></div>
             <div className="split account-change">
               <b><Delta amount={live ? change.total : a.today?.change} rate={live ? null : a.today?.twr} /></b>
-              {live && <span className="attribution"><span>{t("overview.stockMove")} <Delta amount={change.price} currency={false} /></span>
+              {live && <span className="attribution"><span>{t("overview.stockMove")} <Delta amount={change.price} /></span>
                 {audOnly ? <small className="cap">{t("overview.pureAud")}</small> :
-                  <span>{t("overview.fxMove")} <Delta amount={change.fx} currency={false} /></span>}</span>}
+                  <span>{t("overview.fxMove")} <Delta amount={change.fx} /></span>}</span>}
             </div>
           </article>
         );
@@ -218,7 +222,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const root = useRef(null);
   const lastHolding = useRef(null);
   const dailyId = useId();
-  const lastTerm = useRef(null);
+  const lastTrigger = useRef(null);
   const period = d.summary;
   // The opening calculation baseline can precede the first recorded valuation.
   const preset = period?.period.preset ?? (isCustom(filters) ? "custom" : filters.period);
@@ -237,7 +241,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     : market ? t("overview.currentValuation") : t("overview.totalAssets");
   const openTerms = (terms, trigger) => {
     lastHolding.current = null;
-    lastTerm.current = trigger;
+    lastTrigger.current = trigger;
     setDetail({ kind: "terms", terms });
   };
   // Daily labels each figure with a way to its definition; classic is left as it was.
@@ -264,7 +268,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
           <div key={key}>
             <dt className="cap">{key === "fx" ? <button type="button" className="overview-all breakdown-fx-link" onClick={showFx}
               aria-label={t("overview.breakdown.fxLink", { label })}>{label} <span aria-hidden="true">›</span></button> : label}</dt>
-            <dd><Delta amount={value} currency={false} /></dd>
+            <dd><Delta amount={value} /></dd>
             <span aria-hidden="true" className="breakdown-track"><i style={{
               width: Math.abs(value ?? 0) / maxPart * 100 + "%",
               background: value < 0 ? "var(--down)" : "var(--up)",
@@ -297,8 +301,8 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   };
   const holdingKeys = useRowKeys(top.map((s) => s.key), group?.key, security ? (key) => openHolding(key) : undefined);
   const closeDetail = () => {
-    // A definition returns focus to the label it was opened from.
-    if (detail?.kind === "terms") requestAnimationFrame(() => lastTerm.current?.isConnected && lastTerm.current.focus({ preventScroll: true }));
+    // A definition or the FX detail returns focus to the control it was opened from.
+    if (detail?.kind === "terms" || detail?.kind === "fx") requestAnimationFrame(() => lastTrigger.current?.isConnected && lastTrigger.current.focus({ preventScroll: true }));
     setDetail(null);
   };
 
@@ -338,7 +342,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
           {missingQuotes.length > 0 && t("common.middot") + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span>
           : incomplete ? <span>{t("overview.incompleteSubtotal")}</span> : market ?
           <><Delta amount={market.recentCloseChange.total} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
-          <><Delta amount={d.today?.change} rate={d.today?.twr} currency={false} /> <span className="cap">{t("overview.closeChange")}</span></>}
+          <><Delta amount={d.today?.change} rate={d.today?.twr} /> <span className="cap">{t("overview.closeChange")}</span></>}
       </span>
     </button>
   );
@@ -356,7 +360,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       <Metric
         label={t("overview.periodGain", { period: span })}
         info={info(["investmentGain"], t("overview.periodGain", { period: span }))}
-        value={<Delta amount={period?.gain} currency={false} />}
+        value={<Delta amount={period?.gain} />}
         caption={t("overview.openingCaption", { value: amount(period?.startValue) })}
       />
     ),
@@ -388,7 +392,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     fx: (
       <FxCard fx={d.fx} span={span}
         info={info(["fxTranslation"], t("fx.recentMove"))}
-        open={() => { lastHolding.current = null; setDetail({ kind: "fx" }); }} />
+        open={(event) => { lastHolding.current = null; lastTrigger.current = event.currentTarget; setDetail({ kind: "fx" }); }} />
     ),
   };
 
@@ -400,6 +404,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
         filters={filters}
         range={d.start && { from: d.start, to: periodEnd, clipped: period?.period.clipped }}
         valuationDate={d.date}
+        custom={daily}
         onChange={onFilters}
       >
         {stale && (

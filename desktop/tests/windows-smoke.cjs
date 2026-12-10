@@ -129,12 +129,12 @@ async function verifyPeriods(p) {
   const overviewGains = () => gains(breakdown.locator("dd"));
   const overviewKpis = region(p, "关键数字");
   await overviewKpis.getByText("+1.09%", { exact: true }).waitFor();
-  assert.match(await overviewKpis.innerText(), /今年以来投资盈亏[^▲]*▲\s*\+1,079\.00[\s\S]*今年以来净投入\s*100\.00/);
+  assert.match(await overviewKpis.innerText(), /今年以来投资盈亏[^▲]*▲\s*\+A\$1,079\.00[\s\S]*今年以来净投入\s*A\$100\.00/);
   const yearGains = await overviewGains();
 
   await preset(p, "本月").click();
   await overviewKpis.getByText("+0.24%", { exact: true }).waitFor();
-  assert.match(await overviewKpis.innerText(), /本月投资盈亏[^▲]*▲\s*\+244\.00[\s\S]*本月净投入\s*0\.00/);
+  assert.match(await overviewKpis.innerText(), /本月投资盈亏[^▲]*▲\s*\+A\$244\.00[\s\S]*本月净投入\s*A\$0\.00/);
   await assets(p, "100,000.00").waitFor();
   assert.equal(await top.innerText(), annualHoldings);
   assert.notDeepEqual(await chart.locator("text").allTextContents(), ticks);
@@ -325,7 +325,7 @@ async function verifyReconciliation(p) {
   await button(p, "完成对账并查看总览").click();
   await assets(p, "128,400.00").waitFor();
   await preset(p, "本月").click();
-  await region(p, "关键数字").getByText(/\+3,200\.00/).waitFor();
+  await region(p, "关键数字").getByText(/\+A\$3,200\.00/).waitFor();
 }
 
 async function verifyNotes(p) {

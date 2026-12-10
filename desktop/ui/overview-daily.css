@@ -81,10 +81,9 @@
 .daily-positions .kpi .delta { color: inherit; }
 .daily-positions .kpi .delta i { display: none; } /* The amount already includes its sign. */
 .daily-positions .top-holdings h2 { font-size: 14px; }
-.daily-positions .concentration-track { height: 4px; }
-.daily-positions :is(.concentration-track i, .holding-dot) {
-  background: color-mix(in srgb, var(--holding-color) 42%, var(--l3));
-}
+/* Holdings keep their series hues, as in the classic layout; daily quiets them by size, not by greying. */
+.daily-positions .concentration-track { height: 5px; }
+.daily-positions .holding-line .holding-dot { width: 7px; height: 7px; }
 /* Row changes stay quieter than the value; the arrow keeps the gain or loss colour. */
 .daily-positions .holding-list .delta { color: var(--l1); }
 .daily-positions .holding-list .up i { color: var(--up); }
@@ -122,6 +121,11 @@
   display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px 18px;
   padding: var(--band-block) var(--band-inline); background: var(--band-secondary); border-block: 1px solid var(--band-edge);
 }
+/* Label, figure and caption share rows across the three metrics, so a wrapped label never lowers one figure. */
+.daily-period-metrics > .daily-native-part, .daily-period-metrics .kpi {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0;
+}
+.daily-period-metrics .kpi .k { align-self: end; }
 
 .daily-period-details { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
 .daily-period-details > .daily-native-part + .daily-native-part { border-top: 1px solid var(--band-edge); padding-top: 12px; }
@@ -183,5 +187,5 @@
 }
 .daily-balance-summary .hero-term:is(:hover, :focus-visible) { color: var(--hero-text); opacity: 1; }
 .daily-balance-summary .hero-term:focus-visible { outline-color: var(--hero-text); }
-/* The breakdown's FX row links to the FX card; it keeps the row's label size. */
-.daily-period-details .breakdown-fx-link { min-height: 22px; font-size: inherit; }
+/* The breakdown's FX row links to the FX card; it keeps the row's label size and height, with a 26px target. */
+.daily-period-details .breakdown-fx-link { min-height: 26px; margin-block: -2px; font-size: inherit; }
