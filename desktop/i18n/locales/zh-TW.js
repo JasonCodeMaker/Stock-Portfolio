@@ -126,6 +126,7 @@ module.exports = {
   "app.accountScopeAria": "帳戶範圍 · {label}",
   "app.apply": "套用",
   "app.today": "今天",
+  "app.valuationDateLabel": "估值日 {date}",
   "app.valuationDateAria": "估值日",
   "app.viewingAsOf": "正在檢視 {date}",
   "app.backToToday": "回到今天",
@@ -275,6 +276,7 @@ module.exports = {
   "period.toWord": "至",
   "period.resetPresetAria": "回到預設期間",
   "period.daysCount": " · {days} 天",
+  "period.recordsStart": "（記錄始於 {date}）",
 
   // Asset kinds
   "kind.stock": "股票",
@@ -383,6 +385,12 @@ module.exports = {
   "overview.daily.smallGroup": "細微變動合計",
   "overview.daily.zero": "各項收盤變動均為零。",
   "overview.daily.noClose": "缺少可核對的收盤資料。",
+  "overview.periodAsOf": "期間結果截至 {date}",
+  "overview.periodAsOfHint": "{date} 之後無法完整估值，期間結果停在該日。估值日為 {valuation}。",
+  "overview.daily.reconciledThrough": "已對帳至 {date}",
+  "overview.daily.notReconciled": "未對帳",
+  "overview.daily.checkPending": "有待核對項",
+  "overview.daily.recordsUpdated": "記錄更新於 {time}",
   "overview.trendTitle": "資產走勢",
   "overview.trendViewAria": "資產走勢檢視",
   "overview.trendValueLabel": "總資產與淨投入",

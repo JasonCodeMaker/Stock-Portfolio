@@ -110,6 +110,21 @@ async function verifyLayoutChoice(app, page) {
   await page.getByRole("dialog").getByRole("button", { name: "全部账户" }).click();
   await page.locator("dialog .primary").click();
   await period.getByRole("button", { name: "今年以来", exact: true }).click();
+  // Trust signals: the head names the valuation date, the range says why 今年以来 starts on the first
+  // record, the period figures carry no per-figure date, and the daily hero states each account's reconciliation.
+  await page.waitForFunction(() => document.querySelector(".header-tools .date-pick span")?.textContent.startsWith("估值日"));
+  assert.match(await page.locator(".header-tools .date-pick span").innerText(), /^估值日 (2026-)?10-30$/);
+  assert.equal(await period.locator(".cap").innerText(), "2026-09-30 至 2026-10-30（记录始于 2026-09-30）");
+  assert.equal(await period.locator(".period-asof").count(), 0, "the sample is valued through the valuation date");
+  await picker.selectOption("daily");
+  const status = page.locator(".daily-ledger-status");
+  assert.equal(await status.locator(".daily-ledger-account").count(), 2);
+  assert.match(await status.innerText(), /IBKR\s+未对账[\s\S]*Webull Australia\s+有待核对项/);
+  assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
+  await status.getByRole("button", { name: "导入与对账 ›" }).click();
+  await page.getByRole("heading", { name: "导入与对账", exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "总览", exact: true }).click();
+  await picker.selectOption("classic");
   await page.reload();
   await page.locator(".overview-main > .kpis").waitFor();
   assert.equal(await picker.inputValue(), "classic");

@@ -902,6 +902,17 @@ function accountPeriodFx(context, summary, { from, to }) {
   return gainBreakdown(context, { origin: from, valuedThrough: to, gain: gain.toNumber() }).parts.fx;
 }
 
+// How far a confirmed broker statement covers the account on the valuation date. A record change
+// or an import that needs review opens a check on its day, which reopens every statement from then on.
+export function reconciliationStatus(book, account, date) {
+  const checks = book.issues.filter((issue) => issue.account === account && issue.day <= date);
+  const reopened = checks.map((issue) => issue.day).sort()[0];
+  const statement = (book.statements.get(account) ?? [])
+    .filter((s) => s.day <= date && (!reopened || s.day < reopened))
+    .at(-1);
+  return { reconciledThrough: statement?.day ?? null, checkPending: checks.length > 0 };
+}
+
 export async function dashboard(db, options = {}) {
   const book = loadBook(db),
     ctx = storageContext(db, ALLOCATION),
@@ -941,10 +952,15 @@ export async function dashboard(db, options = {}) {
     pnl = overall.period?.gain ?? null;
   const periodFxByAccount = new Map();
   const closedIncome = new Map();
+  // The last sync or file import that changed each account's records.
+  const recordsUpdated = new Map(
+    db.prepare("SELECT account, MAX(created) created FROM sp_batches GROUP BY account").all().map((r) => [r.account, r.created]),
+  );
   for (const view of current.accounts) {
     const acc = selected.find((a) => a.id === view.id);
     view.balanceDate = [book.byAccount, book.anchors, book.brokerValues, book.evidence, book.archived, book.statements]
       .map((data) => last(data.get(acc.id), date)?.day).filter(Boolean).sort().at(-1) || null;
+    Object.assign(view, reconciliationStatus(book, acc.id, date), { recordsUpdated: recordsUpdated.get(acc.id) ?? null });
     const accountContext = ids.length > 1 && context ? reviewContext(closes, [acc.id]) : context;
     const accountSummary = ids.length > 1 && accountContext ? measure(accountContext) : summary;
     view.result = result([acc], view.total, accountSummary);

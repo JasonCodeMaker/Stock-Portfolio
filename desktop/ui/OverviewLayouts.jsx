@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "./i18n";
 import { Icon } from "./icons";
-import { AssetComposition, CloseDrivers } from "./DailyOverviewDetails";
+import { AssetComposition, CloseDrivers, LedgerStatus } from "./DailyOverviewDetails";
 
 export function ClassicOverviewLayout({ wide, panels }) {
   const { t } = useI18n();
@@ -30,7 +30,7 @@ export function ClassicOverviewLayout({ wide, panels }) {
   );
 }
 
-export function DailyOverviewLayout({ d, wide, panels, openAssets }) {
+export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports }) {
   const { t } = useI18n();
   return (
     <div className={wide ? "daily-groups overview-layout" : "daily-groups"}>
@@ -42,6 +42,7 @@ export function DailyOverviewLayout({ d, wide, panels, openAssets }) {
             </div>
             <AssetComposition d={d} onDetails={openAssets}/>
           </div>
+          <LedgerStatus d={d} onOpen={openImports}/>
           <div className="daily-native-part">
             {panels.trend}
           </div>

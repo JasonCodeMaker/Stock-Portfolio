@@ -1,5 +1,5 @@
 import React from "react";
-import { aud, pct, signedAud } from "./common";
+import { aud, pct, shortDay, signedAud } from "./common";
 
 import { useI18n } from "./i18n";
 import { RecentCloseDates } from "./MarketQuotes";
@@ -30,6 +30,36 @@ export function AssetComposition({ d, onDetails }) {
       <dd><strong>{amount(row.value, t)}</strong>{row.share != null && <small>{pct(row.share)}</small>}</dd>
     </div>)}</dl>
   </section>;
+}
+
+// The time of a sync or import in Brisbane time, as MM-DD HH:mm (with the year when it differs).
+function stamp(iso, reference) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Australia/Brisbane", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(at).map(part => [part.type, part.value]));
+  return shortDay(`${p.year}-${p.month}-${p.day}`, reference) + ` ${p.hour}:${p.minute}`;
+}
+
+// One quiet line under the daily hero: how far each account is reconciled against a broker
+// statement, and when its records last changed through a sync or import. Facts only; no account
+// claims more than the ledger records.
+export function LedgerStatus({ d, onOpen }) {
+  const { t } = useI18n();
+  if (!d.byAccount?.length) return null;
+  return <p className="daily-ledger-status">
+    {d.byAccount.map(a => <span key={a.id} className="daily-ledger-account">
+      <b>{a.name}</b>{" "}
+      {a.reconciledThrough && <span>{t("overview.daily.reconciledThrough", { date: shortDay(a.reconciledThrough, d.date) })}</span>}
+      {a.checkPending ? <span className="warn">{t("overview.daily.checkPending")}</span>
+        : !a.reconciledThrough && <span>{t("overview.daily.notReconciled")}</span>}
+      {a.recordsUpdated && stamp(a.recordsUpdated, d.date) &&
+        <span>{t("overview.daily.recordsUpdated", { time: stamp(a.recordsUpdated, d.date) })}</span>}
+    </span>)}
+    <button type="button" className="overview-all" onClick={onOpen}>{t("nav.imports")} ›</button>
+  </p>;
 }
 
 // Match the entire close before naming its contributors, including non-security items.

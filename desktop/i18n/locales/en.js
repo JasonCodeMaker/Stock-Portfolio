@@ -126,6 +126,7 @@ module.exports = {
   "app.accountScopeAria": "Account scope · {label}",
   "app.apply": "Apply",
   "app.today": "Today",
+  "app.valuationDateLabel": "Valuation date {date}",
   "app.valuationDateAria": "Valuation date",
   "app.viewingAsOf": "Viewing {date}",
   "app.backToToday": "Back to today",
@@ -275,6 +276,7 @@ module.exports = {
   "period.toWord": "to",
   "period.resetPresetAria": "Return to preset period",
   "period.daysCount": " · {days} days",
+  "period.recordsStart": " (records start {date})",
 
   // Asset kinds
   "kind.stock": "Stock",
@@ -383,6 +385,12 @@ module.exports = {
   "overview.daily.smallGroup": "Sub-cent movements",
   "overview.daily.zero": "All close changes were zero.",
   "overview.daily.noClose": "Insufficient data to reconcile the close.",
+  "overview.periodAsOf": "Results as of {date}",
+  "overview.periodAsOfHint": "The portfolio cannot be fully valued after {date}, so period results stop there. Valuation date: {valuation}.",
+  "overview.daily.reconciledThrough": "Reconciled to {date}",
+  "overview.daily.notReconciled": "Not reconciled",
+  "overview.daily.checkPending": "Check pending",
+  "overview.daily.recordsUpdated": "Records updated {time}",
   "overview.trendTitle": "Asset Trend",
   "overview.trendViewAria": "Asset trend view",
   "overview.trendValueLabel": "Assets & Net Inflows",

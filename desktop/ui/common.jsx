@@ -23,6 +23,9 @@ const signOf = (n, digits, plus) => {
 };
 export const aud = (n, digits = 0) =>
   n == null || !Number.isFinite(Number(n)) ? "—" : signOf(n, digits) + "A$" + fmt(Math.abs(n), digits);
+// A YYYY-MM-DD day as MM-DD when it falls in the same year as `reference`.
+export const shortDay = (date, reference) =>
+  date && reference && date.slice(0, 4) === reference.slice(0, 4) ? date.slice(5) : date;
 export const pct = (n) => (n == null ? "—" : fmt(n * 100, 1) + "%");
 export const signedAud = (n, digits = 2) =>
   n == null || !Number.isFinite(Number(n)) ? "—" : signOf(n, digits, true) + "A$" + fmt(Math.abs(n), digits);

@@ -44,6 +44,18 @@
 .daily-assets .overview-total .v { display: block; margin: 4px 0; color: var(--hero-text); }
 .daily-assets .overview-total .cap { margin-inline-start: 4px; }
 .daily-assets .overview-total:hover .v { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+/* Ledger status: one quiet line of reconciliation facts under the hero, linking to 导入与对账. */
+.daily-ledger-status {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; margin: 0;
+  border-top: 1px solid var(--band-edge); padding: 6px var(--band-inline);
+  color: var(--l2); font-size: 12px; line-height: 16px;
+}
+.daily-ledger-account { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.daily-ledger-account b { color: var(--l1); font-weight: 600; }
+.daily-ledger-account > span + span::before { content: "· "; color: var(--l2); }
+.daily-ledger-account .warn { font-weight: 600; }
+.daily-ledger-status .overview-all { margin-inline-start: auto; font-size: 12px; }
+
 .daily-composition { min-width: 0; align-self: center; padding: var(--band-block) var(--band-inline); }
 .daily-composition-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
 .daily-composition-head h2 { margin: 0; }

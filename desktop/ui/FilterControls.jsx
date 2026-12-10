@@ -3,7 +3,7 @@
 // The filter rules themselves live in filters.js.
 import React, { useState } from "react";
 import { ChevronDown, LayoutDashboard } from "lucide-react";
-import { Modal } from "./common";
+import { Modal, shortDay } from "./common";
 import { daysBetween, periodPresets } from "../periods.js";
 import { accountScope, choosePreset, chooseRange, clearRange, isCustom, periodLabel, setValuationDate } from "./filters.js";
 import { useI18n } from "./i18n.jsx";
@@ -77,13 +77,15 @@ export function AccountScope({ filters, accounts, selected, onChange }) {
   );
 }
 
-// "Today ▾" until a past day is chosen; the native date picker opens on click.
+// Names the valuation date itself, never "Today": the latest records can end before the calendar day.
+// The native date picker opens on click; its own Today button returns to the latest valuation.
 export function ValuationDate({ filters, value, onChange }) {
   const { t } = useI18n();
   const now = today();
+  const date = value || filters.date;
   return (
-    <label className="btn date-pick">
-      <span>{filters.date || t("app.today")}</span>
+    <label className="btn date-pick" title={date || undefined}>
+      <span>{date ? t("app.valuationDateLabel", { date: shortDay(date, now) }) : t("app.today")}</span>
       <ChevronDown size={13} aria-hidden="true" />
       <input
         type="date"
@@ -113,7 +115,8 @@ export function AsOf({ filters, onChange }) {
 
 // The period presets end on the valuation date. With `custom` (the review) the control also
 // enters a custom range; elsewhere a custom range shows as `from to to ✕` with no preset selected.
-// range = {from, to}: the period as measured, for the caption; days adds " · N days".
+// range = {from, to, clipped}: the period as measured, for the caption; clipped says the preset
+// started before the first record and was moved to it. days adds " · N days".
 export function PeriodControl({ filters, range, valuationDate, custom = false, days = false, onChange, children }) {
   const { t } = useI18n();
   const ranged = isCustom(filters);
@@ -174,6 +177,7 @@ export function PeriodControl({ filters, range, valuationDate, custom = false, d
         range && (
           <span className="cap">
             {range.from === range.to ? range.to : `${range.from} ${t("period.toWord")} ${range.to}`}
+            {range.clipped && t("period.recordsStart", { date: range.from })}
             {days && t("period.daysCount", { days: daysBetween(range.from, range.to) + 1 })}
           </span>
         )

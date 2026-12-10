@@ -232,6 +232,9 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const preset = period?.period.preset ?? (isCustom(filters) ? "custom" : filters.period);
   const points = period?.earliest ? d.points.filter((point) => point.date >= period.earliest) : d.points;
   const span = periodPresets.includes(preset) ? periodLabel(preset, t) : t("period.fallback");
+  // Every period figure stands as of one close. Say so once, beside the range, when it falls short of it.
+  const periodEnd = d.end ?? d.date;
+  const stale = Boolean(period?.valuedThrough && periodEnd && period.valuedThrough < periodEnd);
   const market = d.currentMarket;
   const valueLabel = market ? t("overview.currentValuation") : t("overview.totalAssets");
   const periodFx = d.breakdown?.parts.fx;
@@ -328,14 +331,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     ),
     periodGain: (
       <Metric
-        label={<>
-          <span>{t("overview.periodGain", { period: span })}</span>
-          {period?.valuedThrough && (
-            <small className="close-badge" title={period.valuedThrough}>
-              {t("overview.daily.asOf", { date: period.valuedThrough.slice(5).replace("-", "/") })}
-            </small>
-          )}
-        </>}
+        label={t("overview.periodGain", { period: span })}
         value={<Delta amount={period?.gain} currency={false} />}
         caption={t("overview.openingCaption", { value: amount(period?.startValue) })}
       />
@@ -375,12 +371,20 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     }}>
       <PeriodControl
         filters={filters}
-        range={d.start && { from: d.start, to: d.end ?? d.date }}
+        range={d.start && { from: d.start, to: periodEnd, clipped: period?.period.clipped }}
         valuationDate={d.date}
         onChange={onFilters}
-      />
+      >
+        {stale && (
+          <span className="asof period-asof" role="note"
+            title={t("overview.periodAsOfHint", { date: period.valuedThrough, valuation: periodEnd })}>
+            {t("overview.periodAsOf", { date: period.valuedThrough })}
+          </span>
+        )}
+      </PeriodControl>
       {daily
-        ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels} openAssets={openAssets} />
+        ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels} openAssets={openAssets}
+          openImports={() => onPage("imports")} />
         : <ClassicOverviewLayout wide={aspect === "21:9"} panels={panels} />}
       {detail?.kind === "assets" && <AssetDetails d={d} onClose={closeDetail} />}
       {detail?.kind === "fx" && <FxPanel fx={d.fx} periodGain={periodFx} close={closeDetail} />}

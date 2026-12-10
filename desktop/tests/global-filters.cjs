@@ -39,6 +39,8 @@ async function launch() {
     await p.getByRole("button", { name: "打开示例账本" }).click();
     await p.getByRole("heading", { name: "总览", exact: true }).waitFor();
     let head = p.locator("header.head");
+    // The head names the valuation date, the last sample close, rather than 「今天」.
+    const latest = /^估值日 (2026-)?10-30$/;
     const page = (name) => p.getByRole("navigation", { name: "页面" }).getByRole("button", { name, exact: true }).click();
     const preset = (name) => p.getByRole("group", { name: "期间" }).getByRole("button", { name, exact: true });
     const pressed = () =>
@@ -50,7 +52,7 @@ async function launch() {
       await p.getByRole("heading", { name, exact: true }).waitFor();
       await head.getByRole("button", { name: "账户范围 · 全部账户" }).waitFor();
       assert.equal(await head.getByLabel("估值日").count(), 1, name);
-      assert.match(await head.locator(".date-pick").innerText(), /今天/);
+      assert.match(await head.locator(".date-pick").innerText(), latest);
     }
     for (const name of ["导入与对账", "设置"]) {
       await page(name);
@@ -86,7 +88,7 @@ async function launch() {
     assert.match(await head.locator(".date-pick").innerText(), /2025-12-31/);
     await head.getByRole("button", { name: "回到今天" }).click();
     await head.getByText("正在查看").waitFor({ state: "detached" });
-    assert.match(await head.locator(".date-pick").innerText(), /今天/);
+    assert.match(await head.locator(".date-pick").innerText(), latest);
 
     // A custom range set on the review: on the overview no preset is selected and 「起 至 止 ✕」 shows.
     await page("收益复盘");
@@ -119,7 +121,7 @@ async function launch() {
     await head.getByRole("button", { name: "账户范围 · IBKR" }).waitFor();
     assert.deepEqual(await pressed(), ["本月"]);
     assert.equal(await head.getByText("正在查看").count(), 0);
-    assert.match(await head.locator(".date-pick").innerText(), /今天/);
+    assert.match(await head.locator(".date-pick").innerText(), latest);
 
     // Switching the book returns all three filters to their defaults.
     await head.getByLabel("估值日").fill("2026-10-20");
