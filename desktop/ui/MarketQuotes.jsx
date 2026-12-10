@@ -1,5 +1,5 @@
 import React from "react";
-import { aud, Delta, directedPct, fmt, pct, signedAud } from "./common";
+import { aud, Delta, directedPct, fmt, pct } from "./common";
 import { tMain, useI18n } from "./i18n.jsx";
 import { Detail } from "./Shell";
 import { Labelled } from "./Terms";
@@ -123,15 +123,15 @@ export function FxPanel({ fx, periodGain, close }) {
                   <th scope="row">{row.name}</th>
                   <td>{row.holdings == null ? t("common.pending") : "US$ " + fmt(row.holdings, 2)}</td>
                   <td>{row.cash == null ? t("common.pending") : "US$ " + fmt(row.cash, 2)}</td>
-                  <td>{signedAud(row.impact)}</td><td>{signedAud(row.periodGain)}</td>
+                  <td><Delta amount={row.impact} /></td><td><Delta amount={row.periodGain} /></td>
                 </tr>
               ))}
               {Math.abs(fx.periodDifference ?? 0) >= 0.005 && <tr>
                 <th scope="row" colSpan={4} title={t("fx.transitDiffTitle")}>{t("fx.transitDiff")}</th>
-                <td>{signedAud(fx.periodDifference)}</td>
+                <td><Delta amount={fx.periodDifference} /></td>
               </tr>}
             </tbody>
-            <tfoot><tr><th scope="row" colSpan={3}>{t("fx.selectedTotal")}</th><td>{signedAud(fx.impact)}</td><td>{signedAud(periodGain)}</td></tr></tfoot>
+            <tfoot><tr><th scope="row" colSpan={3}>{t("fx.selectedTotal")}</th><td><Delta amount={fx.impact} /></td><td><Delta amount={periodGain} /></td></tr></tfoot>
           </table>
         </div>
       </section>

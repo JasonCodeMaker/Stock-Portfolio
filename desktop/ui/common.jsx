@@ -45,6 +45,11 @@ export function directedPct(rate, unit) {
   const mark = directionMark(tone(rate, 4));
   return (mark ? mark + " " : "") + rateText(rate, unit);
 }
+// A gain or loss as plain text (chart tooltips), with the same mark and sign Delta draws.
+export function directedAud(amount, digits = 2) {
+  const mark = directionMark(tone(amount, digits));
+  return (mark ? mark + " " : "") + signedAud(amount, digits);
+}
 
 export function Delta({ amount, rate, digits = 2, currency = true, rateUnit }) {
   const { t } = useI18n();

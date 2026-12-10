@@ -104,16 +104,14 @@
 .daily-positions .daily-group-head .kpi .v {
   margin: 0; color: var(--l1); font: 600 14px/20px var(--text); font-variant-numeric: tabular-nums;
 }
-.daily-positions .kpi .delta { color: inherit; }
-.daily-positions .kpi .delta i { display: none; } /* The amount already includes its sign. */
 .daily-positions .top-holdings h2 { font-size: 14px; }
 /* Holdings keep their series hues, as in the classic layout; daily quiets them by size, not by greying. */
 .daily-positions .concentration-track { height: 5px; }
 .daily-positions .holding-line .holding-dot { width: 7px; height: 7px; }
 /* Row changes stay quieter than the value; the arrow keeps the gain or loss colour. */
 .daily-positions .holding-list .delta { color: var(--l1); }
-.daily-positions .holding-list .up i { color: var(--up); }
-.daily-positions .holding-list .down i { color: var(--down); }
+.daily-positions .holding-list .gain i { color: var(--gain); }
+.daily-positions .holding-list .loss i { color: var(--loss); }
 
 .daily-positions .kpi .d { color: var(--l2); font-size: 12px; }
 /* A missing holdings gain is body text, quieter than real figures, naming the holdings to repair. */

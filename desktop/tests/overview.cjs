@@ -301,6 +301,66 @@ async function verifyDailyCopy(page) {
   assert.equal(await info.first().getAttribute("aria-expanded"), "false");
 }
 
+// Not-Colour-Alone: every gain or loss on the daily page shows its ▲▼ (at least 9px) beside its sign, and
+// outside the uncoloured hero the arrow carries the gain or loss colour, even where the amount is ink.
+async function verifyNotColourAlone(app, page) {
+  const marks = (root) => root.evaluate((root) => {
+    const token = (name) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    };
+    const colour = { gain: token("--gain"), loss: token("--loss"), hero: token("--hero-text") };
+    return [...root.querySelectorAll(".delta.gain, .delta.loss")].map((delta) => {
+      const mark = delta.querySelector(":scope > i");
+      const style = mark && getComputedStyle(mark);
+      const direction = delta.classList.contains("gain") ? "gain" : "loss";
+      const hero = Boolean(delta.closest(".overview-total"));
+      return {
+        where: (delta.closest("[class*=daily-], td, dd, .kpi")?.className || delta.parentElement.className) + " " + delta.textContent,
+        text: mark?.textContent, shown: Boolean(style && style.display !== "none" && style.visibility !== "hidden"),
+        size: style ? parseFloat(style.fontSize) : 0, signed: /^[▲▼][+−]/.test(delta.textContent),
+        coloured: style?.color === (hero ? colour.hero : colour[direction]), direction, hero,
+        cell: delta.closest(".holding-list td")?.className ?? null,
+      };
+    });
+  });
+  const check = (found, label) => {
+    for (const m of found) {
+      assert.equal(m.text, m.direction === "gain" ? "▲" : "▼", `${label}: ${m.where}`);
+      assert.ok(m.shown && m.size >= 9, `${label}: arrow shown at ${m.size}px: ${m.where}`);
+      assert.ok(m.signed, `${label}: signed: ${m.where}`);
+      assert.ok(m.coloured, `${label}: arrow in its colour: ${m.where}`);
+    }
+  };
+  for (const [width, height] of [[1024, 650], [1920, 1080]]) {
+    await resizeContent(app, page, width, height);
+    const found = await marks(page.locator(".daily-groups"));
+    check(found, `${width}`);
+    // The holdings table's close change and holdings gain keep coloured arrows on ink amounts.
+    assert.ok(found.filter((m) => m.cell === "holding-gain").length >= 3, JSON.stringify(found));
+    assert.ok(found.some((m) => m.cell !== null && m.cell !== "holding-gain"), "a close change in the table has its arrow");
+    assert.ok(found.some((m) => m.hero), "the hero's change has its arrow");
+    // The known part of a partly known holdings gain is a gain like any other.
+    assert.ok(found.some((m) => /daily-gain-known/.test(m.where)), "the known holdings gain has its arrow");
+  }
+  // The FX by-account detail writes each 汇率盈亏 the same way (the sample's are A$0.00, so with no arrow).
+  await resizeContent(app, page, 1366, 768);
+  await page.locator(".daily-period .overview-fx").getByRole("button", { name: /分账户明细/ }).click();
+  const fxDetail = page.getByRole("complementary", { name: "美元资产", exact: true });
+  await fxDetail.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
+  check(await marks(fxDetail), "FX detail");
+  const fxCells = await fxDetail.locator(".fx-table td").evaluateAll((cells) => cells
+    .filter((td) => td.textContent.includes("A$")).map((td) => Boolean(td.querySelector(":scope > .delta"))));
+  assert.ok(fxCells.length >= 4 && fxCells.every(Boolean), "every FX gain cell is a Delta: " + fxCells);
+  assert.ok(await fxDetail.locator(".fx-table").evaluate((t) => t.scrollWidth <= t.clientWidth + 1), "FX table fits");
+  await page.keyboard.press("Escape");
+  await fxDetail.waitFor({ state: "detached" });
+}
+
 // Definitions stay clear of the figure they explain; read-only detail (金额明细, the FX by-account detail) is
 // an inspector, docked when the page keeps the work area of the smallest window and a sheet over the right of
 // the page otherwise, never a dialog. Focus moves to its heading and comes back to the opener on Esc.
@@ -413,12 +473,13 @@ async function verifyLayoutChoice(app, page) {
   await verifyDailyCopy(page);
   await verifyDailyHierarchy(app, page);
   await verifyDailyConsistency(app, page);
+  await verifyNotColourAlone(app, page);
   await verifyDetailPlacement(app, page);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
   // One line: the known part, then (after a " · ") the holding that stops the total and why.
   const parts = gaps.locator(".daily-gain-gap > span");
-  assert.deepEqual((await parts.allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim()), ["已知 3/4 项持仓盈亏 +A$5,900.00", "BHP 缺成本 ›"]);
+  assert.deepEqual((await parts.allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim()), ["已知 3/4 项持仓盈亏 ▲+A$5,900.00", "BHP 缺成本 ›"]);
   assert.equal(await parts.nth(1).evaluate((el) => getComputedStyle(el, "::before").content), '" · "');
   assert.equal(await gaps.locator(".k").innerText(), "持仓盈亏");
   assert.equal(await gaps.locator(".daily-gain-gap").evaluate(p => getComputedStyle(p).fontWeight), "400");

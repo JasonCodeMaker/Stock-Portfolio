@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 globalThis.window ??= {}; // common.jsx reads the preload bridge on import
-const { Delta } = await import("../../ui/common.jsx");
+const { Delta, directedAud } = await import("../../ui/common.jsx");
 const { PeriodControl } = await import("../../ui/FilterControls.jsx");
 const { assetMix } = await import("../../ui/DailyOverviewDetails.jsx");
 const { buildI18nContext } = await import("../../ui/i18n.jsx");
@@ -22,6 +22,14 @@ describe("daily overview figures", () => {
     const d = { valuation: { cash: 13040, total: null }, securities: null,
       rows: [{ type: "stock", audValue: 100000 }, { type: "stock", audValue: null }] };
     expect(assetMix(d, t)).toBe("现金 A$13,040.00 · 已计价证券 A$100,000.00");
+  });
+
+  it("write a gain or loss in plain text (chart tooltips) with the arrow and sign Delta draws", () => {
+    expect(directedAud(1234.5)).toBe("▲ +A$1,234.50");
+    expect(directedAud(-80)).toBe("▼ −A$80.00");
+    expect(directedAud(0.001)).toBe("A$0.00");
+    expect(directedAud(null)).toBe("—");
+    expect(text(<Delta amount={-80} />)).toBe("▼ −A$80.00");
   });
 
   it("mark a rate-only change so a KPI can keep its weight, and leave the rate after an amount light", () => {

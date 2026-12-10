@@ -586,7 +586,8 @@ summary {
 }
 .delta i {
   font-style: normal;
-  font-size: 0.62em;
+  /* Small enough to stay a mark beside the figure, never under 9px in 12–14px rows. */
+  font-size: max(0.62em, 9px);
   transform: translateY(-0.12em);
 }
 .delta em {

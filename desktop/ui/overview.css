@@ -117,6 +117,13 @@
 .fx-table th:first-child {
   text-align: left;
 }
+/* Rows end on a full hairline above the total, and the total row has none: row headers follow their cells. */
+.fx-table tbody tr:last-child :is(th, td) {
+  border-bottom: 1px solid var(--sep);
+}
+.fx-table tfoot :is(th, td) {
+  border-bottom: 0;
+}
 /* In a narrow inspector the headers wrap, so all five columns fit beside the page. */
 @container (max-width: 460px) {
   .fx-table :is(th, td) { padding-left: 8px; }

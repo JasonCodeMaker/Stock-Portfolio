@@ -1,5 +1,5 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
-import { aud, Delta, Empty, pct, shortDay, signedAud, signedPct } from "./common";
+import { aud, Delta, directedAud, Empty, pct, shortDay, signedPct } from "./common";
 import { Detail, useMainChartHeight, useRowKeys, useShell } from "./Shell";
 import { SecurityDetail, selectedSecurity } from "./Cockpit";
 import { HoldingEditor } from "./HoldingEditor";
@@ -79,7 +79,7 @@ function AssetTrend({ points, view, onViewChange, daily }) {
             zero={gain}
             between={gain ? undefined : [1, 0]}
             formatAxis={(v, tick) => axisAmount(v, intlLocale, { signed: gain, unit: tick?.top })}
-            formatValue={(v) => (gain ? signedAud(v) : aud(v, 2))}
+            formatValue={(v) => (gain ? directedAud(v) : aud(v, 2))}
           />
         ) : (
           <Empty>{t("common.noData")}</Empty>
