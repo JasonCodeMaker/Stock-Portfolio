@@ -45,6 +45,12 @@
 .daily-assets .overview-total .v { display: block; margin: 4px 0; color: var(--hero-text); font-size: 30px; line-height: 36px; }
 .daily-assets .overview-total .cap { margin-inline-start: 4px; }
 .daily-assets .overview-total:hover .v { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+/* A valuation date behind the markets' closes: an amber as-of notice beside the label, in full strength. */
+.daily-assets .overview-total time.daily-behind {
+  height: auto; min-height: 22px; padding: 2px 8px; opacity: 1;
+  font: 600 12px/16px var(--text); white-space: normal;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, var(--surface));
+}
 /* A partial valuation is not the total: a lighter figure and an amber notice naming what is missing. */
 .daily-assets .overview-total.is-partial .v { font-weight: 400; }
 .daily-assets .overview-total .daily-partial-notice {
@@ -62,6 +68,10 @@
 .daily-ledger-account b { color: var(--l1); font-weight: 600; }
 .daily-ledger-account > span + span::before { content: "· "; color: var(--l2); }
 .daily-ledger-account .warn { font-weight: 600; }
+/* Open checks: the amber phrase is itself the way to that account's reconciliation. */
+/* It keeps the 26px link target; negative block margins keep the status line's height. */
+.daily-ledger-status .daily-ledger-account .daily-check-link { min-height: 26px; margin-block: -5px; color: var(--warn); font: 600 12px/16px var(--text); }
+.daily-ledger-status .daily-ledger-account .daily-check-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .daily-ledger-status .overview-all { margin-inline-start: auto; font-size: 12px; }
 
 /* Today's change is the second answer: its own line under the total, below it in size, above every other figure. */
@@ -111,6 +121,9 @@
 .daily-positions .daily-gain-gap > span + span::before { content: " · "; }
 .daily-positions .daily-gain-gap .overview-all { min-height: 0; font-size: inherit; }
 .daily-positions .daily-gain-gaps .d { font-weight: 400; }
+/* A partly known holdings gain takes its own line under the heading, not a corner of it. */
+.daily-positions .daily-group-head > .daily-native-part:has(> .daily-gain-gaps) { flex-basis: 100%; }
+.daily-positions .daily-gain-known { color: var(--l1); font-variant-numeric: tabular-nums; }
 .daily-positions > .daily-native-part, .daily-period-details { padding: var(--band-block) var(--band-inline); }
 .daily-positions .daily-group-head { border-bottom: 1px solid var(--band-edge); }
 /* Each holding's share of the close change sits in its own column cell, before the amount. */

@@ -200,7 +200,7 @@ async function verifyAdaptiveDisplay(app, p, profile) {
   await resize(app, p, 2560, 1080);
   await openSample(p);
   assert.ok(await p.locator(".overview-main").getByRole("region", { name: "资产走势" }).isVisible());
-  assert.ok(await p.locator(".overview-rail").getByRole("region", { name: "汇率影响" }).isVisible());
+  assert.ok(await p.locator(".overview-rail").getByRole("region", { name: "美元资产" }).isVisible());
   assert.ok(await p.locator(".pane").evaluate((pane) => pane.scrollHeight <= pane.clientHeight + 1),
     "The sample Overview fits in a 21:9 viewport at the default comfort zoom");
   const trend = p.getByRole("img", { name: "总资产与净投入", exact: true });

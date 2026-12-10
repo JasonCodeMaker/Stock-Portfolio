@@ -20,12 +20,14 @@ describe("missing holdings gain in the daily positions head", () => {
       holding("BHP", { cost: null, gain: null }),
     ]) };
     const shown = text(<HoldingsGainGaps d={d} openHolding={noop} />);
-    expect(shown).toBe("持仓盈亏 1 项持仓缺成本： BHP › 3/4 项已知 ▲ +A$5,900.00");
+    // One line: what is known and for how many holdings, then the holding that stops the total and why.
+    expect(shown).toBe("持仓盈亏 已知 3/4 项持仓盈亏 ▲ +A$5,900.00 BHP 缺成本 ›");
     // One phrase, not "待补 成本待补".
     expect(shown).not.toContain("待补");
     const html = renderToStaticMarkup(<HoldingsGainGaps d={d} openHolding={noop} />);
     expect(html).toContain('data-gain-gap="BHP"');
-    expect(html).toContain('aria-label="BHP，打开持仓详情补录"');
+    expect(html).toContain('aria-label="BHP 缺成本，打开持仓详情补录"');
+    expect(html).toMatch(/<span class="daily-gain-known">.*<\/span><span><button/);
     // Body text, not a key figure.
     expect(html).not.toContain('class="v"');
   });
@@ -37,6 +39,6 @@ describe("missing holdings gain in the daily positions head", () => {
       holding("ZZQ", { value: null, gain: null }),
     ]) };
     expect(text(<HoldingsGainGaps d={d} openHolding={noop} />))
-      .toBe("持仓盈亏 4 项持仓缺成本： A › 、 B › 、 C › 等 1 项 1 项持仓缺报价： ZZQ ›");
+      .toBe("持仓盈亏 A 缺成本 › 、 B 缺成本 › 、 C 缺成本 › 等 1 项 ZZQ 缺报价 ›");
   });
 });

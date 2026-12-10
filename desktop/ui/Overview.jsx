@@ -1,13 +1,14 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
-import { aud, Delta, Empty, pct, signedAud, signedPct } from "./common";
+import { aud, Delta, Empty, pct, shortDay, signedAud, signedPct } from "./common";
 import { Detail, useMainChartHeight, useRowKeys, useShell } from "./Shell";
 import { SecurityDetail, selectedSecurity } from "./Cockpit";
 import { HoldingEditor } from "./HoldingEditor";
 import { LineChart, seriesColor } from "./charts";
-import { PeriodControl } from "./FilterControls";
+import { PeriodControl, today } from "./FilterControls";
 import { FxCard, FxPanel, RecentCloseDates } from "./MarketQuotes";
 import { isCustom, periodLabel } from "./filters.js";
 import { periodPresets } from "../periods.js";
+import { valuationLag } from "../marketDays.js";
 import { useI18n } from "./i18n.jsx";
 import { Icon } from "./icons";
 import { ClassicOverviewLayout, DailyOverviewLayout } from "./OverviewLayouts";
@@ -151,7 +152,8 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
             <th scope="col">{t("overview.col.holding")}</th>
             <th scope="col">{t("overview.col.value")}</th>
             <th scope="col" title={closeRange}>{live ? t("overview.recentCloseChange") : t("overview.closeChange")}</th>
-            <th scope="col" title={t("overview.cumulativeGainTitle")}>{t("overview.col.cumulativeGain")}</th>
+            {/* The same unrealised gain the head states for all holdings (GLOSSARY Unrealised gain). */}
+            <th scope="col">{t("overview.holdingsGain")}</th>
           </tr></thead>
           <tbody>
             {top.map((s, i) => (
@@ -170,8 +172,8 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
                     <Delta amount={live ? s.recentCloseChange : s.today?.change} />
                   </span> : <Delta amount={live ? s.recentCloseChange : s.today?.change} />}
                 </td>
-                <td className="holding-gain">{s.cumulativeGain == null
-                  ? <span className="cap">{t("common.pending")}</span> : <Delta amount={s.cumulativeGain} />}</td>
+                <td className="holding-gain">{s.gain == null
+                  ? <span className="cap">{t("common.pending")}</span> : <Delta amount={s.gain} />}</td>
               </tr>
             ))}
           </tbody>
@@ -209,7 +211,7 @@ function Accounts({ accounts, total, live, date }) {
               <b><Delta amount={live ? change.total : a.today?.change} rate={live ? null : a.today?.twr} /></b>
               {live && <span className="attribution"><span>{t("overview.stockMove")} <Delta amount={change.price} /></span>
                 {audOnly ? <small className="cap">{t("overview.pureAud")}</small> :
-                  <span>{t("overview.fxMove")} <Delta amount={change.fx} /></span>}</span>}
+                  <span>{t("overview.fxGain")} <Delta amount={change.fx} /></span>}</span>}
             </div>
           </article>
         );
@@ -234,7 +236,11 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   // The opening calculation baseline can precede the first recorded valuation.
   const preset = period?.period.preset ?? (isCustom(filters) ? "custom" : filters.period);
   const points = period?.earliest ? d.points.filter((point) => point.date >= period.earliest) : d.points;
-  const span = periodPresets.includes(preset) ? periodLabel(preset, t) : t("period.fallback");
+  // Daily: a preset cut short by the first record is named by where it really starts, never by the
+  // preset. The classic layout, due to be removed, keeps the preset name.
+  const clipped = layout === "daily" && Boolean(period?.period.clipped && d.start);
+  const span = clipped ? t("period.sinceRecords", { date: shortDay(d.start, d.end ?? d.date) })
+    : periodPresets.includes(preset) ? periodLabel(preset, t) : t("period.fallback");
   // Every period figure stands as of one close. Say so once, beside the range, when it falls short of it.
   const periodEnd = d.end ?? d.date;
   const stale = Boolean(period?.valuedThrough && periodEnd && period.valuedThrough < periodEnd);
@@ -287,6 +293,10 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   );
   const balance = aud(incomplete ? d.known : total, 2);
   const asOf = daily ? d.date : !market && d.today?.date;
+  // Daily: the header names the valuation date. When it trails the closes the markets have completed,
+  // the hero says by how much, in amber. A date the reader chose is announced by the header instead.
+  const lag = daily && !filters.date && asOf ? valuationLag(asOf, Date.now()) : null;
+  const behind = Boolean(lag?.behind);
   const missingQuotes = daily && incomplete ? [...new Set(d.rows
     .filter(row => row.type !== "cash" && row.price == null)
     .map(row => row.ticker || row.symbol).filter(Boolean))] : [];
@@ -339,9 +349,12 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     >
       <span className="k overview-total-label">
         <span>{valueLabel}</span>
-        {/* Daily: the header already shows the valuation date, so the hero states it to screen readers only. */}
-        {asOf && <time dateTime={asOf} id={dailyId + "-date"} className={daily ? "visually-hidden" : undefined}>
-          {daily ? t("overview.daily.asOf", { date: asOf }) : asOf}</time>}
+        {/* Daily: the header already shows the valuation date, so the hero states it to screen readers only,
+            unless it is behind the markets. */}
+        {asOf && <time dateTime={asOf} id={dailyId + "-date"}
+          className={daily ? (behind ? "asof daily-behind" : "visually-hidden") : undefined}>
+          {!daily ? asOf : behind ? t("overview.daily.behind", { date: shortDay(asOf, today()), days: lag.days })
+            : t("overview.daily.asOf", { date: asOf })}</time>}
       </span>
       <span className="v">{balance}</span>
       <span className={daily ? "d daily-close-change" : "d"} id={dailyId}>
@@ -437,7 +450,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       {!daily && periodControl}
       {daily
         ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels}
-          openImports={() => onPage("imports")} openHolding={openHolding}
+          openImports={(init) => onPage("imports", init)} openHolding={openHolding}
           gainInfo={info(["holdingsGain"], t("overview.holdingsGain"))} />
         : <ClassicOverviewLayout wide={aspect === "21:9"} panels={panels} />}
       {detail?.kind === "assets" && <AssetDetails d={d} onClose={closeDetail} />}

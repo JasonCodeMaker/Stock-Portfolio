@@ -92,7 +92,8 @@ async function verifyDailyHierarchy(app, page) {
 
   // Every row figure sits under a visible column label; no caption, badge or bar to decode.
   const top = page.locator(".daily-positions .holding-list");
-  assert.deepEqual(await top.locator("thead th").allTextContents(), ["持仓", "市值", "收盘变动", "累计盈亏"]);
+  // The gain column is the same unrealised 持仓盈亏 the group head totals.
+  assert.deepEqual(await top.locator("thead th").allTextContents(), ["持仓", "市值", "收盘变动", "持仓盈亏"]);
   assert.equal(await page.locator(".daily-positions :is(.holding-caption, .weight-badge, .pnl-track, .holding-list em)").count(), 0);
   assert.doesNotMatch(await page.locator(".daily-positions").innerText(), /\bpp\b|个百分点/);
   assert.match((await top.locator("tbody tr").first().innerText()).replace(/\s+/g, " "),
@@ -111,16 +112,24 @@ async function verifyDailyHierarchy(app, page) {
     Math.round(cell.querySelector(".daily-impact-track i")?.getBoundingClientRect().width ?? 0)));
   assert.ok(bars[0] > bars[2] && bars[2] > bars[1] && bars[1] > 0 && bars[3] === 0, bars.join());
 
-  // The valuation date is in the header; account dates and the hero repeat it only when they differ.
+  // The valuation date is in the header; account dates repeat it only when they differ. The sample's
+  // valuation date is weeks behind the markets, so the hero says by how much, in amber.
   assert.equal(await page.locator(".daily-assets .account-block .close-badge").count(), 0);
-  assert.ok(await page.locator(".daily-assets .overview-total-label time").evaluate((el) => el.getBoundingClientRect().width <= 1));
+  const behind = page.locator(".daily-assets .overview-total-label time.asof.daily-behind");
+  assert.match(await behind.innerText(), /^估值日 (2026-)?10-30 · \d+ 天前$/);
+  const chip = await behind.evaluate((el) => ({ color: getComputedStyle(el).color, warn: getComputedStyle(document.body).getPropertyValue("--warn"),
+    width: el.getBoundingClientRect().width }));
+  assert.ok(chip.width > 60, JSON.stringify(chip));
   assert.match(await page.locator(".daily-assets .overview-total").getAttribute("aria-describedby"), /-date \S+-mix$/);
 
   // The period FX gain is stated once, in the breakdown, whose FX row leads to the FX card.
   const fx = page.locator(".daily-period .overview-fx");
-  assert.doesNotMatch(await fx.innerText(), /汇率盈亏/);
-  assert.match(await fx.innerText(), /^汇率影响[\s\S]*?美元资产净额/);
-  await page.getByRole("button", { name: "汇率，查看汇率影响" }).click();
+  assert.doesNotMatch(await fx.innerText(), /期间汇率盈亏|(?<!最近收盘)汇率盈亏/);
+  assert.match(await fx.innerText(), /^美元资产[\s\S]*?美元资产净额/);
+  // A rate move is a quote change in neutral ink; only the AUD amount takes a gain or loss colour.
+  assert.deepEqual(await fx.locator(".rate-move").evaluateAll((moves) => [...new Set(moves.map((m) => getComputedStyle(m).color))]),
+    [await fx.locator(".fx-head strong").evaluate((el) => getComputedStyle(el).color)]);
+  await page.getByRole("button", { name: "汇率盈亏，查看美元资产" }).click();
   await page.waitForFunction(() => document.activeElement?.classList.contains("overview-fx"));
 }
 
@@ -182,7 +191,7 @@ async function verifyDailyConsistency(app, page) {
   await resizeContent(app, page, 3440, 1440);
   const byAccount = page.locator(".daily-period .overview-fx").getByRole("button", { name: /分账户明细/ });
   await byAccount.click();
-  const inspector = page.locator('aside.insp[aria-label="汇率影响"]');
+  const inspector = page.locator('aside.insp[aria-label="美元资产"]');
   await inspector.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
   assert.equal(await page.locator("dialog[open]").count(), 0);
   await inspector.getByRole("button", { name: "关闭", exact: true }).click();
@@ -228,7 +237,8 @@ async function verifyDailyConsistency(app, page) {
   await choosePeriod(page.locator(".daily-period-strip"), "近 3 月");
   await period.getByLabel("期间起点").waitFor({ state: "detached" });
   assert.equal(await period.locator(".period-more > button").innerText(), "近 3 月");
-  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "近 3 月 · 2026-09-30 至 2026-10-30");
+  // The sample starts inside 近 3 月 too: the caption names the real start, not the preset.
+  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "09-30 以来（记录起点） · 2026-09-30 至 2026-10-30");
   await period.getByRole("button", { name: "今年以来", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".period-more > button")?.textContent === "更多");
 }
@@ -239,21 +249,23 @@ async function verifyDailyCopy(page) {
   // The period is named once, in the controls and the group caption; each figure keeps its own name.
   const labels = page.locator(".daily-period-strip .kpi .k");
   assert.deepEqual(await labels.allInnerTexts(), ["投资盈亏", "时间加权收益率"]);
-  assert.equal(await page.locator(".daily-period-strip .period-row .cap").innerText(), "2026-09-30 至 2026-10-30（记录始于 2026-09-30）");
-  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "今年以来 · 2026-09-30 至 2026-10-30");
+  // 今年以来 starts at the first record in the sample: the strip and the group caption name that start, never "今年以来".
+  assert.equal(await page.locator(".daily-period-strip .period-row .cap").innerText(), "2026-09-30（记录起点） 至 2026-10-30");
+  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "09-30 以来（记录起点） · 2026-09-30 至 2026-10-30");
   // The axis uses 万 and carries the unit once, on its top tick.
   const ticks = await page.locator(".overview-trend .ch-left-ticks text").allTextContents();
   assert.ok(ticks.every((tick) => /万$/.test(tick)) && ticks.filter((tick) => tick.includes("A$")).length === 1, ticks.join(" "));
   // FX terms are written out.
   const fx = await page.locator(".daily-period .overview-fx").innerText();
-  assert.match(fx, /美元兑澳元今年以来变动/);
+  assert.match(fx, /USD\/AUD · 09-30 以来（记录起点）/);
+  assert.doesNotMatch(fx, /今年以来/);
   assert.match(fx, /美元资产净额（占组合 63\.3%）[\s\S]*美元兑澳元每变动 1%，组合约变动 ±A\$807/);
   assert.doesNotMatch(fx, /敞口|敏感度/);
 
   const info = page.locator(".daily-groups .term-info");
   assert.deepEqual(await info.evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))), [
     "总资产：查看定义和算法", "投资盈亏：查看定义和算法", "时间加权收益率：查看定义和算法", "持仓盈亏：查看定义和算法",
-    "净投入：查看定义和算法", "盈亏构成：查看定义和算法", "最近收盘汇率变动：查看定义和算法",
+    "净投入：查看定义和算法", "盈亏构成：查看定义和算法", "最近收盘汇率盈亏：查看定义和算法",
   ]);
   // The icon is quieter than the figure it explains.
   const weights = await page.locator(".daily-period-strip .daily-period-twr .kpi").evaluate((kpi) => ({
@@ -337,26 +349,38 @@ async function verifyLayoutChoice(app, page) {
   // record, the period figures carry no per-figure date, and the daily hero states each account's reconciliation.
   await page.waitForFunction(() => document.querySelector(".header-tools .date-pick span")?.textContent.startsWith("估值日"));
   assert.match(await page.locator(".header-tools .date-pick span").innerText(), /^估值日 (2026-)?10-30$/);
-  assert.equal(await period.locator(".cap").innerText(), "2026-09-30 至 2026-10-30（记录始于 2026-09-30）");
+  assert.equal(await period.locator(".cap").innerText(), "2026-09-30（记录起点） 至 2026-10-30");
   assert.equal(await period.locator(".period-asof").count(), 0, "the sample is valued through the valuation date");
   await picker.selectOption("daily");
   const status = page.locator(".daily-ledger-status");
   assert.equal(await status.locator(".daily-ledger-account").count(), 2);
-  assert.match(await status.innerText(), /IBKR\s+未对账[\s\S]*Webull Australia\s+有待核对项/);
+  assert.match(await status.innerText(), /IBKR\s+未对账[\s\S]*Webull Australia\s+1 项待核对\s*›/);
   assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
   await verifyDailyCopy(page);
   await verifyDailyHierarchy(app, page);
   await verifyDailyConsistency(app, page);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
-  assert.equal((await gaps.innerText()).replace(/\s+/g, " "), "持仓盈亏 1 项持仓缺成本：BHP › 3/4 项已知 +A$5,900.00");
+  // One line: the known part, then (after a " · ") the holding that stops the total and why.
+  const parts = gaps.locator(".daily-gain-gap > span");
+  assert.deepEqual((await parts.allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim()), ["已知 3/4 项持仓盈亏 +A$5,900.00", "BHP 缺成本 ›"]);
+  assert.equal(await parts.nth(1).evaluate((el) => getComputedStyle(el, "::before").content), '" · "');
+  assert.equal(await gaps.locator(".k").innerText(), "持仓盈亏");
   assert.equal(await gaps.locator(".daily-gain-gap").evaluate(p => getComputedStyle(p).fontWeight), "400");
-  await gaps.getByRole("button", { name: "BHP，打开持仓详情补录" }).click();
+  // The line has the head's full width, under the heading.
+  const head = await page.locator(".daily-positions .daily-group-head").evaluate((el) => ({
+    heading: el.querySelector("h2").getBoundingClientRect().bottom, gaps: el.querySelector(".daily-gain-gaps").getBoundingClientRect().top }));
+  assert.ok(head.gaps >= head.heading - 1, JSON.stringify(head));
+  await gaps.getByRole("button", { name: "BHP 缺成本，打开持仓详情补录" }).click();
   await page.getByRole("button", { name: "补成本", exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "补成本", exact: true }).waitFor({ state: "detached" });
   await status.getByRole("button", { name: "导入与对账 ›" }).click();
   await page.getByRole("heading", { name: "导入与对账", exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "总览", exact: true }).click();
+  // The open check leads straight to that account's statement reconciliation.
+  await status.getByRole("button", { name: "Webull Australia 1 项待核对，打开对账" }).click();
+  await page.getByText("券商结单对账 · Webull Australia").waitFor();
   await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "总览", exact: true }).click();
   await picker.selectOption("classic");
   await page.reload();
@@ -410,7 +434,7 @@ async function verifyLayoutChoice(app, page) {
     const kpis = overview.getByRole("region", { name: "关键数字" });
     assert.equal(await kpis.locator(".kpi").count(), 5);
     await kpis.getByText("持仓盈亏", { exact: true }).waitFor();
-    const fx = overview.getByRole("region", { name: "汇率影响" });
+    const fx = overview.getByRole("region", { name: "美元资产" });
     for (const theme of ["light", "dark"]) {
       await page.evaluate((theme) => window.portfolio.setTheme({ theme }), theme);
       // Electron offscreen windows need the corresponding renderer media preference.
@@ -427,7 +451,7 @@ async function verifyLayoutChoice(app, page) {
         }));
         assert.ok(layout.fits, theme + " " + w);
         if (state.aspect === "21:9") {
-          assert.deepEqual(layout.rail, ["账户", "盈亏构成", "汇率影响"]);
+          assert.deepEqual(layout.rail, ["账户", "盈亏构成", "美元资产"]);
           assert.ok(layout.singleScreen, "the sample Overview fits on one ultrawide screen");
         } else {
           assert.deepEqual(layout.rail, ["账户"]);
@@ -505,13 +529,13 @@ async function verifyLayoutChoice(app, page) {
     await australia.getByText("澳股 11/24 15:11").waitFor();
     assert.match(await australia.innerText(), /\+A\$55\.50.*股价.*纯澳元 · 无汇兑/s);
     assert.equal(await accounts.locator(".account-change em").count(), 0, "a recent-close change is not a TWR");
-    assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+A\$60\.00.*汇率.*\+A\$24\.80/s);
+    assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+A\$60\.00.*汇率盈亏.*\+A\$24\.80/s);
     assert.equal(await america.locator(".close-badge").evaluate((b) => getComputedStyle(b).fontSize), "12px");
     await verifyEnglishLayout(app, page);
     assert.match(await america.locator(".close-badge").getAttribute("title"), /布里斯班时间 · 按当前持仓和现金计算/);
-    assert.match(await fx.innerText(), /US\$ 1,240\.00.*组合约变动 ±A\$19.*最近收盘汇率变动.*\+A\$24\.80.*\+1\.33%/s);
+    assert.match(await fx.innerText(), /US\$ 1,240\.00.*组合约变动 ±A\$19.*最近收盘汇率盈亏.*\+A\$24\.80.*USD\/AUD 最近收盘.*▲ \+1\.33%/s);
     await fx.getByRole("button", { name: /分账户明细/ }).click();
-    const fxDetail = page.locator(':is(dialog[open], aside.insp)[aria-label="汇率影响"]');
+    const fxDetail = page.locator(':is(dialog[open], aside.insp)[aria-label="美元资产"]');
     await fxDetail.getByText(/上一笔日汇率 2026-11-20.*1\.5000/).waitFor();
     await page.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
     await page.getByRole("button", { name: "关闭", exact: true }).click();

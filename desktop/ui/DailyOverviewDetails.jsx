@@ -22,8 +22,9 @@ const gapShown = 3;
 // Why a holding has no gain: no cost first, since a cost repair is what the inspector offers first.
 const gapReason = s => s.cost == null ? "cost" : s.value == null ? "quote" : "other";
 
-// The holdings gain cannot be stated while any holding lacks one. Say which holdings stop it, at
-// body size, each linking to the inspector that repairs it, and give the part that is known.
+// The holdings gain cannot be stated while any holding lacks one. One line under the label gives
+// the part that is known and for how many holdings, then names each holding that stops the total
+// with its reason, as a link to the inspector that repairs it.
 export function HoldingsGainGaps({ d, openHolding, info }) {
   const { t } = useI18n();
   const { securities, gain, count } = d.holdings;
@@ -31,23 +32,25 @@ export function HoldingsGainGaps({ d, openHolding, info }) {
   return <div className="card kpi daily-gain-gaps">
     <div className="k">{t("overview.holdingsGain")}{info}</div>
     <p className="daily-gain-gap">
+      {count > 0 && <span className="daily-gain-known">
+        {t("overview.daily.gap.known", { known: count, total: securities.length })} <Delta amount={gain}/>
+      </span>}
       {["cost", "quote", "other"].filter(reason => groups.has(reason)).map(reason => {
         const list = groups.get(reason);
         return <span key={reason}>
-          {t(`overview.daily.gap.${reason}`, { count: list.length })}
-          {list.slice(0, gapShown).map((s, i) => <React.Fragment key={s.key}>
-            {i > 0 && t("common.comma")}
-            <button type="button" className="overview-all" data-gain-gap={s.key}
-              aria-label={t("overview.daily.gap.open", { ticker: s.ticker })}
-              onClick={() => openHolding(s.key, true)}>{s.ticker}<span aria-hidden="true"> ›</span></button>
-          </React.Fragment>)}
+          {list.slice(0, gapShown).map((s, i) => {
+            const label = t(`overview.daily.gap.${reason}`, { ticker: s.ticker });
+            return <React.Fragment key={s.key}>
+              {i > 0 && t("common.comma")}
+              <button type="button" className="overview-all" data-gain-gap={s.key}
+                aria-label={t("overview.daily.gap.open", { gap: label })}
+                onClick={() => openHolding(s.key, true)}>{label}<span aria-hidden="true"> ›</span></button>
+            </React.Fragment>;
+          })}
           {list.length > gapShown && " " + t("overview.daily.gap.more", { count: list.length - gapShown })}
         </span>;
       })}
     </p>
-    {count > 0 && <span className="d">
-      {t("overview.daily.gap.known", { known: count, total: securities.length })} <Delta amount={gain}/>
-    </span>}
   </div>;
 }
 
@@ -63,8 +66,9 @@ function stamp(iso, reference) {
 }
 
 // One quiet line under the daily hero: how far each account is reconciled against a broker
-// statement, and when its records last changed through a sync or import. Facts only; no account
-// claims more than the ledger records.
+// statement, how many checks are open (linking to that account's reconciliation), and when its
+// records last changed through a sync or import, or that they never have. Facts only; no account
+// claims more than the ledger records. onOpen(init) opens 导入与对账, at `init` when given.
 export function LedgerStatus({ d, onOpen }) {
   const { t } = useI18n();
   if (!d.byAccount?.length) return null;
@@ -72,12 +76,16 @@ export function LedgerStatus({ d, onOpen }) {
     {d.byAccount.map(a => <span key={a.id} className="daily-ledger-account">
       <b>{a.name}</b>{" "}
       {a.reconciledThrough && <span>{t("overview.daily.reconciledThrough", { date: shortDay(a.reconciledThrough, d.date) })}</span>}
-      {a.checkPending ? <span className="warn">{t("overview.daily.checkPending")}</span>
+      {a.checkPending ? <span><button type="button" className="overview-all warn daily-check-link"
+        aria-label={t("overview.daily.checksOpen", { account: a.name, count: a.checkCount || 1 })}
+        onClick={() => onOpen({ account: a.id, tab: "check" })}>
+        {t("overview.daily.checks", { count: a.checkCount || 1 })} <span aria-hidden="true">›</span></button></span>
         : !a.reconciledThrough && <span>{t("overview.daily.notReconciled")}</span>}
-      {a.recordsUpdated && stamp(a.recordsUpdated, d.date) &&
-        <span>{t("overview.daily.recordsUpdated", { time: stamp(a.recordsUpdated, d.date) })}</span>}
+      <span>{a.recordsUpdated && stamp(a.recordsUpdated, d.date)
+        ? t("overview.daily.recordsUpdated", { time: stamp(a.recordsUpdated, d.date) })
+        : t("overview.daily.neverUpdated")}</span>
     </span>)}
-    <button type="button" className="overview-all" onClick={onOpen}>{t("nav.imports")} ›</button>
+    <button type="button" className="overview-all" onClick={() => onOpen()}>{t("nav.imports")} ›</button>
   </p>;
 }
 

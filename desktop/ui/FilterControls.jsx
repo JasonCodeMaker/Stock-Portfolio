@@ -205,7 +205,8 @@ function MorePeriods({ filters, custom, ranged, tabIndex, onPick }) {
 // The period presets end on the valuation date. With `custom` the control also enters a custom
 // range; elsewhere a custom range shows as `from to to ✕` with no preset selected.
 // range = {from, to, clipped}: the period as measured, for the caption; clipped says the preset
-// started before the first record and was moved to it. days adds " · N days".
+// started before the first record and was moved to it, and the caption marks that start as the
+// records' start. days adds " · N days".
 export function PeriodControl({ filters, range, valuationDate, custom = false, days = false, onChange, children }) {
   const { t } = useI18n();
   const ranged = isCustom(filters);
@@ -275,8 +276,8 @@ export function PeriodControl({ filters, range, valuationDate, custom = false, d
       ) : (
         range && (
           <span className="cap">
-            {range.from === range.to ? range.to : `${range.from} ${t("period.toWord")} ${range.to}`}
-            {range.clipped && t("period.recordsStart", { date: range.from })}
+            {/* A preset cut short by the first record names that record as its real start. */}
+            {range.from === range.to ? range.to : `${range.clipped ? t("period.recordsStartFrom", { date: range.from }) : range.from} ${t("period.toWord")} ${range.to}`}
             {days && t("period.daysCount", { days: daysBetween(range.from, range.to) + 1 })}
           </span>
         )

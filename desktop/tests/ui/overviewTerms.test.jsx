@@ -54,7 +54,7 @@ describe("FX card copy", () => {
 
   it("names the pair and period of the rate change", () => {
     const shown = text(<FxCard fx={fx} span="今年以来" open={noop} />);
-    expect(shown).toContain("美元兑澳元今年以来变动 ▲ +1.20% 1 USD = 1.5000 AUD");
+    expect(shown).toContain("USD/AUD · 今年以来 ▲ +1.20% 1 USD = 1.5000 AUD");
     expect(shown).not.toContain("（今年以来）");
   });
 

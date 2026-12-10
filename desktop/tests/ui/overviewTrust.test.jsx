@@ -29,25 +29,25 @@ describe("period range", () => {
   it("says why a preset starts later than asked when the records begin inside it", () => {
     const range = { from: "2026-09-30", to: "2026-10-30", clipped: true };
     expect(text(<PeriodControl filters={ytd} range={range} valuationDate="2026-10-30" onChange={noop} />))
-      .toContain("2026-09-30 至 2026-10-30（记录始于 2026-09-30）");
+      .toContain("2026-09-30（记录起点） 至 2026-10-30");
   });
 
   it("adds nothing when the preset starts where it should", () => {
     const range = { from: "2026-10-01", to: "2026-10-30", clipped: false };
     expect(text(<PeriodControl filters={{ ...ytd, period: "mtd" }} range={range} valuationDate="2026-10-30" onChange={noop} />))
-      .not.toContain("记录始于");
+      .not.toContain("记录起点");
   });
 });
 
 describe("ledger status under the daily hero", () => {
   const account = (id, name, status) => ({ id, name, reconciledThrough: null, checkPending: false, recordsUpdated: null, ...status });
 
-  it("states each account's reconciliation and last record update, and links to imports", () => {
+  it("states each account's reconciliation, open checks and last record update, and links to imports", () => {
     const d = {
       date: "2026-10-30",
       byAccount: [
         account("i", "IBKR", { reconciledThrough: "2026-10-30", recordsUpdated: "2026-10-31T04:05:00Z" }),
-        account("w", "Webull", { reconciledThrough: "2026-10-16", checkPending: true }),
+        account("w", "Webull", { reconciledThrough: "2026-10-16", checkPending: true, checkCount: 2 }),
         account("c", "Cash", {}),
       ],
     };
@@ -55,10 +55,12 @@ describe("ledger status under the daily hero", () => {
     const shown = text(<LedgerStatus d={d} onOpen={noop} />);
     // The import time is shown in Brisbane time.
     expect(shown).toContain("IBKR 已对账至 10-30 记录更新于 10-31 14:05");
-    expect(shown).toContain("Webull 已对账至 10-16 有待核对项");
-    expect(shown).toContain("Cash 未对账");
-    expect(shown).not.toContain("Cash 未对账 记录更新于");
-    expect(html).toContain('<span class="warn">有待核对项</span>');
+    // The open checks are counted, and the amber phrase itself leads to that account's reconciliation.
+    expect(shown).toContain("Webull 已对账至 10-16 2 项待核对 › 从未同步或导入");
+    expect(html).toMatch(/<button type="button" class="overview-all warn daily-check-link" aria-label="Webull 2 项待核对，打开对账">/);
+    // Every account says when its records last came in, or that they never did.
+    expect(shown).toContain("Cash 未对账 从未同步或导入");
+    expect(shown).not.toContain("有待核对项");
     expect(shown.endsWith("导入与对账 ›")).toBe(true);
   });
 

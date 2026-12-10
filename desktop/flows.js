@@ -910,7 +910,7 @@ export function reconciliationStatus(book, account, date) {
   const statement = (book.statements.get(account) ?? [])
     .filter((s) => s.day <= date && (!reopened || s.day < reopened))
     .at(-1);
-  return { reconciledThrough: statement?.day ?? null, checkPending: checks.length > 0 };
+  return { reconciledThrough: statement?.day ?? null, checkPending: checks.length > 0, checkCount: checks.length };
 }
 
 export async function dashboard(db, options = {}) {
