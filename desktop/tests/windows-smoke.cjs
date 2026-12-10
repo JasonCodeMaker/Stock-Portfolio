@@ -92,10 +92,10 @@ async function verifyNativeMinimum(app, p) {
     win.setSize(800, 500);
     return { minimum: win.getMinimumSize(), size: win.getSize(), content: win.getContentSize() };
   });
-  assert.deepEqual(minimum, [920, 650]);
+  assert.deepEqual(minimum, [1024, 640]);
   assert.deepEqual(size, minimum);
   await p.waitForFunction(([w, h]) =>
-    Math.abs(innerWidth - w / 0.70) <= 2 && Math.abs(innerHeight - h / 0.70) <= 2 &&
+    Math.abs(innerWidth - w) <= 2 && Math.abs(innerHeight - h) <= 2 &&
     document.documentElement.dataset.aspect === "16:9", content);
   const dimensions = (locator) => locator.boundingBox();
   assert.ok(Math.abs((await dimensions(nav(p))).width - 64) < 1);

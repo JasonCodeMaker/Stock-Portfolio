@@ -64,12 +64,19 @@ delete env.ELECTRON_RUN_AS_NODE;
     assert.equal(await nav.locator("hr").count(), 1);
     assert.equal(await p.getByRole("button", { name: "总览", exact: true }).getAttribute("aria-current"), "page");
 
-    // Tiers.
-    await resize(920, 650);
-    assert.deepEqual(await shell(), { tier: "compact", short: "0", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
+    // Tiers. Small windows keep the design size (zoom 1) and switch to the compact tier instead of shrinking.
+    await resize(1024, 650);
+    assert.deepEqual(await shell(), { tier: "compact", short: "1", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
     assert.ok(await p.locator(".side .demo").isVisible(), "示例 badge is visible in the icon bar");
+    assert.equal(await p.locator(".side .demo").evaluate((e) => getComputedStyle(e).fontSize), "11px");
+    assert.equal(await p.evaluate(() => innerWidth), 1024);
+    await resize(1280, 649);
+    assert.deepEqual(await shell(), { tier: "compact", short: "1", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
     await resize(1280, 720);
+    assert.deepEqual(await shell(), { tier: "compact", short: "0", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
+    await resize(1366, 768);
     assert.deepEqual(await shell(), { tier: "regular", short: "0", side: 198, head: 76, title: "28px", cols: 1, inspector: false });
+    assert.equal(await p.evaluate(() => innerWidth), 1366);
     await resize(1440, 900);
     assert.deepEqual(await shell(), { tier: "regular", short: "0", side: 198, head: 76, title: "28px", cols: 1, inspector: false });
 

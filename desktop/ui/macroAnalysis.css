@@ -89,7 +89,7 @@
   color: var(--warn);
 }
 
-/* ---------- Top 2-column grid (Hero Sentiment + Tactile CPI Calendar) ---------- */
+/* ---------- Top 2-column grid (Hero Sentiment + Tactile CPI Calendar); stacked in the compact tier ---------- */
 .macro-top-grid {
   display: grid;
   gap: var(--gap);
@@ -97,7 +97,7 @@
   align-items: stretch;
 }
 
-@container (max-width: 860px) {
+@container (max-width: 1000px) {
   .macro-top-grid {
     grid-template-columns: minmax(0, 1fr);
   }
