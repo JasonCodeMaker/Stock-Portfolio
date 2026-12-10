@@ -31,11 +31,13 @@ async function verifyEnglishLayout(app, page) {
         const issue = await chart.evaluate((svg) => {
           const bounds = svg.getBoundingClientRect();
           const names = [...svg.querySelectorAll(".ch-end")];
-          const ticks = [...svg.querySelectorAll('.ch-axis:not([text-anchor])')];
-          const tickRight = Math.max(...ticks.map(tick => tick.getBoundingClientRect().right));
-          return names.filter(label => {
+          const plotRight = Math.max(...[...svg.querySelectorAll(".ch-grid")].map(line => line.getBoundingClientRect().right));
+          const boxes = names.map(label => label.getBBox());
+          // Line-end labels sit right of the plot, inside the chart, and never touch each other.
+          return names.filter((label, i) => {
             const { left, right } = label.getBoundingClientRect();
-            return right > bounds.right || left < tickRight + 2;
+            const touches = boxes.some((b, j) => j !== i && b.y < boxes[i].y + boxes[i].height - 1 && boxes[i].y < b.y + b.height - 1);
+            return right > bounds.right || left < plotRight + 2 || touches;
           }).map(label => label.textContent).join(", ");
         });
         if (issue) errors.push(`${width} ${layout}: line labels overflow or overlap the scale (${issue})`);
@@ -121,6 +123,8 @@ async function verifyLayoutChoice(app, page) {
   assert.equal(await status.locator(".daily-ledger-account").count(), 2);
   assert.match(await status.innerText(), /IBKR\s+未对账[\s\S]*Webull Australia\s+有待核对项/);
   assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
+  // Holding rows state amounts only; the period TWR is the page's one rate of return.
+  assert.equal(await page.locator(".daily-positions .holding-result em").count(), 0);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
   assert.equal((await gaps.innerText()).replace(/\s+/g, " "), "持仓盈亏 1 项持仓缺成本：BHP › 3/4 项已知 +A$5,900.00");
@@ -167,8 +171,10 @@ async function verifyLayoutChoice(app, page) {
     await first.waitFor();
     assert.match(await first.innerText(), /2026-09-30/);
     assert.match(await first.innerText(), /总资产\s+A\$124,200\.00/);
-    assert.match(await first.innerText(), /净投入收益率\s+[+−]?[\d.]+%/);
-    assert.ok(await chart.locator(".ch-axis").filter({ hasText: /%$/ }).count());
+    // TWR is the only rate of return: the trend plots amounts on one scale, no rate line or % axis.
+    assert.match(await first.innerText(), /净投入\s+A\$[\d,.]+/);
+    assert.doesNotMatch(await first.innerText(), /%/);
+    assert.equal(await chart.locator(".ch-axis").filter({ hasText: /%$/ }).count(), 0);
     await page.mouse.move(0, 0);
     await chart.focus();
     await page.keyboard.press("Home");
@@ -277,7 +283,8 @@ async function verifyLayoutChoice(app, page) {
     const australia = accounts.getByRole("article", { name: "Australian holdings" });
     const america = accounts.getByRole("article", { name: "US holdings" });
     await australia.getByText("澳股 11/24 15:11").waitFor();
-    assert.match(await australia.innerText(), /\+A\$55\.50.*\+1\.57%.*股价.*纯澳元 · 无汇兑/s);
+    assert.match(await australia.innerText(), /\+A\$55\.50.*股价.*纯澳元 · 无汇兑/s);
+    assert.equal(await accounts.locator(".account-change em").count(), 0, "a recent-close change is not a TWR");
     assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+60\.00.*汇率.*\+24\.80/s);
     await verifyEnglishLayout(app, page);
     assert.match(await america.locator(".close-badge").getAttribute("title"), /布里斯班时间 · 按当前持仓和现金计算/);

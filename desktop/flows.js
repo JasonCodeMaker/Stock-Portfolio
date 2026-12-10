@@ -1034,8 +1034,6 @@ export async function dashboard(db, options = {}) {
       value: p.value,
       basis: basis?.toNumber() ?? null,
       invested: funding ? invested.toNumber() : null,
-      netContributionRate:
-        funding && invested.gt(0) && p.value != null ? D(p.value).minus(invested).div(invested).toNumber() : null,
       gain: p.value != null && basis && p.date <= summary.valuedThrough ? D(p.value).minus(basis).toNumber() : null,
     };
   });

@@ -15,10 +15,7 @@ import "./overview.css";
 import "./overview-daily.css";
 
 const amount = (n) => fmt(n, 2);
-const closeRate = (value, change) =>
-  value != null && change != null && value > change ? change / (value - change) : null;
 const axis = new Intl.NumberFormat("en-AU", { notation: "compact", maximumFractionDigits: 2 });
-const percentAxis = new Intl.NumberFormat("en-AU", { style: "percent", maximumFractionDigits: 2 });
 const breakdownKeys = ["unrealised", "realised", "income", "fees", "fx"];
 
 function Metric({ label, value, caption }) {
@@ -42,14 +39,6 @@ function AssetTrend({ points, view, onViewChange, daily }) {
     : [
         { name: t("overview.series.invested"), values: points.map((p) => p.invested), color: "var(--l3)", step: true, dash: "4 3" },
         { name: t("overview.series.value"), values: points.map((p) => p.value), color: seriesColor(0), width: 2 },
-        {
-          name: t("overview.series.netContribRate"),
-          values: points.map((p) => p.netContributionRate),
-          color: seriesColor(2),
-          axis: "right",
-          dash: "1 4",
-          width: 2,
-        },
       ];
   return (
     <section className="card overview-trend" aria-label={t("overview.trendTitle")}>
@@ -79,8 +68,7 @@ function AssetTrend({ points, view, onViewChange, daily }) {
             zero={gain}
             between={gain ? undefined : [1, 0]}
             formatAxis={(v) => (gain && v > 0 ? "+" : "") + axis.format(v).replace(/K$/, "k")}
-            formatRightAxis={percentAxis.format}
-            formatValue={(v, s) => (s.axis === "right" ? signedPct(v) : gain ? signedAud(v) : aud(v, 2))}
+            formatValue={(v) => (gain ? signedAud(v) : aud(v, 2))}
           />
         ) : (
           <Empty>{t("common.noData")}</Empty>
@@ -162,14 +150,13 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
                 <td className="holding-value">{aud(s.value, 2)}</td>
                 <td className="holding-result">
                   <span><small className="cap">{t("overview.prevDayShort")}</small>
-                    <Delta amount={live ? s.recentCloseChange : s.today?.change}
-                      rate={live ? s.quoteChange?.change : s.today?.priceChange?.change} /></span>
+                    <Delta amount={live ? s.recentCloseChange : s.today?.change} /></span>
                   <span className="pnl-track" aria-hidden="true"><i style={{
                     left: (gain < 0 ? 50 - half : 50) + "%", width: half + "%",
                     "--movement-color": gain < 0 ? "var(--down)" : "var(--up)",
                   }} /></span>
                   <b title={t("overview.cumulativeGainTitle")}>
-                    {gain == null ? t("common.pending") : <Delta amount={gain} rate={s.cost > 0 ? gain / s.cost : null} />}</b>
+                    {gain == null ? t("common.pending") : <Delta amount={gain} />}</b>
                 </td>
               </tr>
             );
@@ -204,7 +191,7 @@ function Accounts({ accounts, total, live }) {
             </div>
             <div className="account-share"><i style={{ width: Math.max(0, Math.min(1, share ?? 0)) * 100 + "%" }} /></div>
             <div className="split account-change">
-              <b><Delta amount={live ? change.total : a.today?.change} rate={live ? closeRate(value, change.total) : a.today?.twr} /></b>
+              <b><Delta amount={live ? change.total : a.today?.change} rate={live ? null : a.today?.twr} /></b>
               {live && <span className="attribution"><span>{t("overview.stockMove")} <Delta amount={change.price} currency={false} /></span>
                 {audOnly ? <small className="cap">{t("overview.pureAud")}</small> :
                   <span>{t("overview.fxMove")} <Delta amount={change.fx} currency={false} /></span>}</span>}
@@ -322,7 +309,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
           {partial ? <span className="asof daily-partial-notice">{t("overview.daily.incomplete")}
             {missingQuotes.length > 0 && t("common.middot") + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span>
             : incomplete ? <span>{t("overview.incompleteSubtotal")}</span> : market ?
-            <><Delta amount={market.recentCloseChange.total} rate={closeRate(total, market.recentCloseChange.total)} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
+            <><Delta amount={market.recentCloseChange.total} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
             <><Delta amount={d.today?.change} rate={d.today?.twr} currency={false} /> <span className="cap">{t("overview.closeChange")}</span></>}
         </span>
       </button>
@@ -330,10 +317,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     holdingsGain: (
       <Metric label={t("overview.holdingsGain")}
         value={d.holdings.openGain == null ? t("common.pending") : <Delta amount={d.holdings.openGain} />}
-        caption={d.holdings.cost == null ? t("overview.costPending") : t("overview.returnRateCaption", {
-          rate: signedPct(d.holdings.cost > 0 && d.holdings.openGain != null ? d.holdings.openGain / d.holdings.cost : null),
-          cost: aud(d.holdings.cost, 2),
-        })}
+        caption={d.holdings.cost == null ? t("overview.costPending") : t("overview.costCaption", { cost: aud(d.holdings.cost, 2) })}
       />
     ),
     periodGain: (

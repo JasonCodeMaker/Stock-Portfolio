@@ -474,9 +474,6 @@ test("the dashboard reports money put in, the gain on it and the cost of each ho
   assert.deepEqual([d.points[0].date, d.points[0].value, d.points[0].basis], ["2025-02-02", 0, 0]);
   near(d.points[1].basis, 3000);
   near(d.points.at(-1).basis, 2800);
-  assert.equal(d.points[0].netContributionRate, null);
-  near(d.points[1].netContributionRate, -15 / 3000);
-  near(d.points.at(-1).netContributionRate, 774 / 2800);
   // A year which began before the first record reads the same way instead of going blank.
   const year = await dashboard(db, { ids: [account], date: thursday, period: "ytd" });
   assert.deepEqual([year.start, year.pnl, year.flows], [monday, d.pnl, 2800]);
