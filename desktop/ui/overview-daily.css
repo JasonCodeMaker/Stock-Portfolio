@@ -181,3 +181,11 @@
 }
 [data-aspect="21:9"] .daily-positions .daily-group-head { padding-block: 5px; }
 [data-aspect="21:9"] .daily-positions > .daily-native-part { padding-block: 6px; }
+/* The hero is a button, so its definition sits beside it in the hero's top corner. */
+.daily-balance-summary > .daily-native-part:has(> .hero-term) { position: relative; }
+.daily-balance-summary .hero-term {
+  position: absolute; top: calc(var(--band-block) - 3px); inset-inline-end: calc(var(--band-inline) - 4px);
+  margin: 0; color: var(--hero-text); opacity: .84;
+}
+.daily-balance-summary .hero-term:is(:hover, :focus-visible) { color: var(--hero-text); opacity: 1; }
+.daily-balance-summary .hero-term:focus-visible { outline-color: var(--hero-text); }

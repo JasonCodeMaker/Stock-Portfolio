@@ -39,12 +39,12 @@ const gapReason = s => s.cost == null ? "cost" : s.value == null ? "quote" : "ot
 
 // The holdings gain cannot be stated while any holding lacks one. Say which holdings stop it, at
 // body size, each linking to the inspector that repairs it, and give the part that is known.
-export function HoldingsGainGaps({ d, openHolding }) {
+export function HoldingsGainGaps({ d, openHolding, info }) {
   const { t } = useI18n();
   const { securities, gain, count } = d.holdings;
   const groups = Map.groupBy(securities.filter(s => s.gain == null), gapReason);
   return <div className="card kpi daily-gain-gaps">
-    <div className="k">{t("overview.holdingsGain")}</div>
+    <div className="k">{t("overview.holdingsGain")}{info}</div>
     <p className="daily-gain-gap">
       {["cost", "quote", "other"].filter(reason => groups.has(reason)).map(reason => {
         const list = groups.get(reason);

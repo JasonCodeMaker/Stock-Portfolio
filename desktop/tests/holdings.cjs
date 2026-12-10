@@ -56,7 +56,7 @@ async function skipOnboarding(page) {
     assert.equal(await page.getByRole("main").getByRole("button", { name: "AAPL", exact: true }).count(), 0);
 
     await resizeContent(app, page, 2560, 1080);
-    const top = page.getByRole("region", { name: "前 5 大持仓" });
+    const top = page.getByRole("region", { name: "前 4 大持仓" });
     await nav.getByRole("button", { name: "总览", exact: true }).click();
     const header = page.locator("header.head");
     await page.evaluate(async () => {

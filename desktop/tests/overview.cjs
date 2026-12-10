@@ -60,6 +60,56 @@ async function verifyEnglishLayout(app, page) {
   await page.reload();
 }
 
+// Daily copy names what it shows, and every figure's label leads to its definition.
+async function verifyDailyCopy(page) {
+  // The heading counts the holdings listed; the sample has four.
+  await page.getByRole("region", { name: "前 4 大持仓", exact: true }).getByText("前 4 合计").waitFor();
+  const labels = page.locator(".daily-period .kpi .k");
+  assert.equal(await labels.nth(1).innerText(), "今年以来时间加权收益率", "the TWR names its period");
+  // Weight changes read as 个百分点, visibly and to a screen reader; no "pp" in Chinese.
+  const badges = page.locator(".daily-positions .weight-badge");
+  assert.ok((await badges.locator("[aria-hidden=true]").allTextContents()).every((s) => /^[+−]?[\d.]+ 个百分点$/.test(s)));
+  assert.match(await badges.first().locator(".visually-hidden").textContent(), /^占比较上个交易日 [+−]?[\d.]+ 个百分点$/);
+  assert.doesNotMatch(await page.locator(".daily-positions").innerText(), /\bpp\b/);
+  // The axis uses 万 and carries the unit once, on its top tick.
+  const ticks = await page.locator(".overview-trend .ch-left-ticks text").allTextContents();
+  assert.ok(ticks.every((tick) => /万$/.test(tick)) && ticks.filter((tick) => tick.includes("A$")).length === 1, ticks.join(" "));
+  // FX terms are written out.
+  const fx = await page.locator(".daily-period .overview-fx").innerText();
+  assert.match(fx, /美元兑澳元今年以来变动/);
+  assert.match(fx, /美元资产净额（占组合 63\.3%）[\s\S]*美元兑澳元每变动 1%，组合约变动 ±A\$807/);
+  assert.doesNotMatch(fx, /敞口|敏感度/);
+
+  const info = page.locator(".daily-groups .term-info");
+  assert.deepEqual(await info.evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))), [
+    "总资产：查看定义和算法", "持仓盈亏：查看定义和算法", "今年以来投资盈亏：查看定义和算法",
+    "今年以来时间加权收益率：查看定义和算法", "今年以来净投入：查看定义和算法", "盈亏构成：查看定义和算法",
+    "今年以来汇率盈亏：查看定义和算法",
+  ]);
+  // The icon is quieter than the figure it explains.
+  const weights = await page.locator(".daily-period .kpi").nth(1).evaluate((kpi) => ({
+    icon: kpi.querySelector(".term-info svg").getBoundingClientRect().height,
+    figure: parseFloat(getComputedStyle(kpi.querySelector(".v")).fontSize),
+  }));
+  assert.ok(weights.icon < weights.figure, JSON.stringify(weights));
+  // Keyboard: the TWR definition opens in the inspector and focus comes back to its icon.
+  const twr = info.nth(3);
+  await twr.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.locator(':is(dialog[open], aside.insp)[aria-label="口径说明"]');
+  await panel.getByRole("heading", { name: "时间加权收益率", exact: true }).waitFor();
+  assert.match(await panel.innerText(), /这是本应用显示的唯一收益率[\s\S]*算法：每日收盘估值按澳元计[\s\S]*年化收益/);
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "今年以来时间加权收益率：查看定义和算法");
+  // The hero's icon sits beside the hero button, not inside it, and explains both of its figures.
+  assert.equal(await page.locator(".overview-total .term-info").count(), 0);
+  await info.first().click();
+  assert.deepEqual(await panel.locator("h3").allTextContents(), ["总资产", "收盘变动"]);
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+}
+
 async function verifyLayoutChoice(app, page) {
   const picker = page.getByRole("combobox", { name: "总览布局" });
   const scope = page.locator(".header-tools .account-scope");
@@ -125,6 +175,7 @@ async function verifyLayoutChoice(app, page) {
   assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
   // Holding rows state amounts only; the period TWR is the page's one rate of return.
   assert.equal(await page.locator(".daily-positions .holding-result em").count(), 0);
+  await verifyDailyCopy(page);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
   assert.equal((await gaps.innerText()).replace(/\s+/g, " "), "持仓盈亏 1 项持仓缺成本：BHP › 3/4 项已知 +A$5,900.00");
@@ -288,7 +339,7 @@ async function verifyLayoutChoice(app, page) {
     assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+60\.00.*汇率.*\+24\.80/s);
     await verifyEnglishLayout(app, page);
     assert.match(await america.locator(".close-badge").getAttribute("title"), /布里斯班时间 · 按当前持仓和现金计算/);
-    assert.match(await fx.innerText(), /最近收盘汇率变动.*\+A\$24\.80.*\+1\.33%.*US\$ 1,240\.00.*±A\$18\.85/s);
+    assert.match(await fx.innerText(), /最近收盘汇率变动.*\+A\$24\.80.*\+1\.33%.*US\$ 1,240\.00.*组合约变动 ±A\$19/s);
     await fx.getByRole("button", { name: /分账户明细/ }).click();
     await page.getByRole("dialog", { name: "汇率影响" }).getByText(/上一笔日汇率 2026-11-20.*1\.5000/).waitFor();
     await page.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
@@ -305,7 +356,8 @@ async function verifyLayoutChoice(app, page) {
       ] });
     });
     await page.reload();
-    const top = page.getByRole("region", { name: "前 5 大持仓" });
+    // With a holding unvalued the ranking is unknown, so the heading claims no count.
+    const top = page.getByRole("region", { name: "主要持仓" });
     await top.getByText("持仓估值待补，暂无法确定前五大持仓").waitFor();
     assert.equal(await top.locator(".concentration").count(), 0);
     // An incomplete valuation is labelled as a subtotal, never as total assets, with an amber notice.

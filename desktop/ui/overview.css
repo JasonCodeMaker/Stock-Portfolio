@@ -241,3 +241,22 @@
 @container (max-width: 470px) {
   .holding-list .holding-name { order: 1; flex-basis: 100%; }
 }
+/* Definition affordance: a quiet icon after a figure's label, lighter than the label itself. */
+.term-info {
+  display: inline-grid; place-items: center; flex: none;
+  width: 22px; height: 22px; margin: -3px 0 -3px 2px; padding: 0; vertical-align: middle;
+  border: 0; border-radius: 4px; background: none; color: var(--l3); cursor: pointer;
+}
+.term-info:hover { color: var(--accent); }
+.term-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; color: var(--accent); }
+.term-detail { display: grid; gap: 18px; }
+.term-nowrap { white-space: nowrap; }
+.term-head { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.term-detail section { display: grid; gap: 6px; }
+.term-detail h3 { margin: 0; }
+.term-detail p { margin: 0; color: var(--l1); line-height: 1.6; }
+.term-detail .term-calc { color: var(--l2); }
+.term-detail .term-calc b { font-weight: 600; color: var(--l1); }
+.overview .visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}

@@ -1,6 +1,7 @@
 import React from "react";
 import { aud, Delta, fmt, Modal, pct, signedAud } from "./common";
 import { tMain, useI18n } from "./i18n.jsx";
+import { Labelled } from "./Terms";
 
 const formatters = new Map();
 function brisbaneFormatter(intlLocale = "zh-CN") {
@@ -52,7 +53,7 @@ export function quoteDetails(q, t = tMain, intlLocale = "zh-CN", sourceLabel = (
 }
 
 const rateText = (q, t) => (q ? t("fx.rateText", { price: fmt(q.price, 4) }) : t("fx.ratePending"));
-export function FxCard({ fx, periodGain, span, open }) {
+export function FxCard({ fx, periodGain, span, open, info }) {
   const { t } = useI18n();
   return (
     <section className="card overview-fx" aria-label={t("fx.cardTitle")}>
@@ -60,15 +61,18 @@ export function FxCard({ fx, periodGain, span, open }) {
         <button type="button" className="overview-all" onClick={open}>{t("fx.byAccountBtn")}</button>
       </div>
       <div className="fx-head">
-        <div><span className="cap">{t("fx.periodGain", { span })}</span><strong><Delta amount={periodGain} /></strong></div>
-        <div><span className="cap" title={fx.periodEnd?.day}>{rateText(fx.periodEnd, t)}</span>
-          <b><Delta rate={fx.periodRateChange} /> <small className="cap">{t("common.openParen")}{span}{t("common.closeParen")}</small></b></div>
+        <div><span className="cap"><Labelled label={t("fx.periodGain", { span })} info={info} /></span><strong><Delta amount={periodGain} /></strong></div>
+        {/* The rate move is a quote change, not a return: name the pair and the period it covers. */}
+        <div><span className="cap">{t("fx.periodRateChange", { span })}</span>
+          <b><Delta rate={fx.periodRateChange} /></b>
+          <small className="cap" title={fx.periodEnd?.day}>{rateText(fx.periodEnd, t)}</small></div>
       </div>
       <div className="fx-boxes">
         <div><span className="cap">{t("fx.recentMove")}</span><b><Delta amount={fx.impact} rate={fx.rateChange} /></b></div>
-        <div><span className="cap">{t("fx.netUsdExposure", { pct: pct(fx.exposureShare) })}</span>
+        <div><span className="cap">{fx.exposureShare == null ? t("fx.netUsd") : t("fx.netUsdShare", { pct: pct(fx.exposureShare) })}</span>
           <b>{fx.exposureUsd == null ? t("common.pending") : "US$ " + fmt(fx.exposureUsd, 2)}</b>
-          <span className="cap">{t("fx.sensitivity", { value: fx.sensitivity == null ? t("common.pending") : "±" + aud(fx.sensitivity, 2) })}</span></div>
+          <span className="cap">{fx.sensitivity == null ? t("fx.sensitivityPending")
+            : t("fx.sensitivity", { value: "±" + aud(fx.sensitivity, 0) })}</span></div>
       </div>
     </section>
   );

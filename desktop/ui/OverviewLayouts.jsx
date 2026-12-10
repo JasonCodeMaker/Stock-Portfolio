@@ -30,7 +30,7 @@ export function ClassicOverviewLayout({ wide, panels }) {
   );
 }
 
-export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports, openHolding }) {
+export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports, openHolding, gainInfo }) {
   const { t } = useI18n();
   return (
     <div className={wide ? "daily-groups overview-layout" : "daily-groups"}>
@@ -52,7 +52,7 @@ export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports, 
           <header className="daily-group-head">
             <h2 className="overview-icon-heading"><Icon name="holdings" />{t("overview.daily.positions")}</h2>
             <div className="daily-native-part">
-              {d.holdings.openGain == null ? <HoldingsGainGaps d={d} openHolding={openHolding}/> : panels.holdingsGain}
+              {d.holdings.openGain == null ? <HoldingsGainGaps d={d} openHolding={openHolding} info={gainInfo}/> : panels.holdingsGain}
             </div>
           </header>
           <CloseDrivers d={d}/>

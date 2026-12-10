@@ -18,7 +18,8 @@ const identity = (v) => String(v);
  * bands:   [{ from, to, label?, color? }] shaded index intervals with a top rule and label.
  * markers: [{ index, value, label?, color? }] dots with a label.
  * zero, lo, hi, labels, padRight: see lineLayout.
- * formatAxis(v), formatValue(v, series), formatDate(date): text formatting.
+ * formatAxis(v, { top }), formatValue(v, series), formatDate(date): text formatting. `top` marks the
+ *          highest value tick, where a caller can state the axis unit once.
  * onSelect(date), onZoom(from, to): optional observation and range selection.
  * width / hoverIndex: fixed values for static rendering and tests.
  */
@@ -68,7 +69,8 @@ export function LineChart({
       padLeft: margins.left, padRight: margins.right == null ? padRight : Math.max(padRight ?? 0, margins.right),
       formatAxisDate: axisDate });
     const { plot, x, y } = l;
-    const tickLabels = l.ticks.map(({ value }) => formatAxis(value));
+    const topTick = l.ticks.reduce((best, tick, i) => (tick.y < l.ticks[best].y ? i : best), 0);
+    const tickLabels = l.ticks.map(({ value }, i) => formatAxis(value, { top: i === topTick }));
     labelKey = JSON.stringify([tickLabels, l.endLabels.map(e => [e.name, e.strong])]);
     const defined = (v) => Number.isFinite(v);
     const pathOf = (s) =>
