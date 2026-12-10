@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { resizeContent } = require("./fixtures/display.cjs");
+const { choosePeriod } = require("./fixtures/period.cjs");
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "stack-portfolio-overview-"));
 const env = {
@@ -60,20 +61,33 @@ async function verifyEnglishLayout(app, page) {
   await page.reload();
 }
 
-// Daily hierarchy: the hero is the biggest figure, holding rows read under column labels with detail in
-// the inspector, close drivers stay as the reader left them, dates show once, and the FX gain shows once.
+// Daily hierarchy: the first screen answers today, this period and trust; the hero is the biggest figure
+// and today's change the next; holding rows read under column labels with each holding's share of the
+// close in its own cell; dates show once, and the FX gain shows once.
 async function verifyDailyHierarchy(app, page) {
   const hero = page.locator(".daily-assets .overview-total .v");
   for (const [width, height] of [[1024, 650], [1366, 768], [1920, 1080]]) {
     await resizeContent(app, page, width, height);
+    await page.locator("main").evaluate((el) => el.scrollTo(0, 0));
     const sizes = await page.evaluate(() => {
       const size = (el) => parseFloat(getComputedStyle(el).fontSize);
       const hero = document.querySelector(".daily-assets .overview-total .v");
-      return { hero: size(hero), title: size(document.querySelector(".head h1")),
-        others: Math.max(...[...document.querySelectorAll(".daily-groups .kpi .v, .daily-groups strong")].filter(el => el !== hero).map(size)) };
+      const close = document.querySelector(".daily-close-change > .delta");
+      const answers = [close, ...document.querySelectorAll(".daily-period-strip .kpi .v")];
+      return { hero: size(hero), close: size(close), title: size(document.querySelector(".head h1")),
+        others: Math.max(...[...document.querySelectorAll(".daily-groups .kpi .v, .daily-groups strong")].filter(el => el !== hero).map(size)),
+        exposure: size(document.querySelector(".overview-fx .fx-head strong")),
+        // Today's change, the period gain and the TWR all sit inside the first screen, unclipped.
+        offscreen: answers.filter((el) => { const r = el.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight || el.scrollWidth > el.clientWidth + 1; })
+          .map((el) => el.textContent) };
     });
     assert.ok(sizes.hero >= 30 && sizes.hero > sizes.title && sizes.hero > sizes.others, width + " " + JSON.stringify(sizes));
+    assert.ok(sizes.close >= 20 && sizes.close <= 22 && sizes.close >= sizes.others && sizes.exposure <= 16, width + " " + JSON.stringify(sizes));
+    assert.deepEqual(sizes.offscreen, [], width + ": the three daily answers are on the first screen");
   }
+  // The asset mix is one quiet line in the hero, not a panel.
+  assert.equal(await page.locator(".daily-composition").count(), 0);
+  assert.equal(await page.locator(".daily-assets .overview-total .daily-mix").innerText(), "现金 10.2% · 证券 89.8%");
   assert.ok(await hero.isVisible());
 
   // Every row figure sits under a visible column label; no caption, badge or bar to decode.
@@ -90,22 +104,17 @@ async function verifyDailyHierarchy(app, page) {
   await page.keyboard.press("Escape");
   await inspector.waitFor({ state: "detached" });
 
-  // Close drivers are open by default and stay as the reader leaves them across pages.
-  const drivers = page.locator(".daily-close-drivers");
-  assert.equal(await drivers.getAttribute("open"), "");
-  await drivers.locator("summary").click();
-  assert.equal(await drivers.getAttribute("open"), null);
-  const nav = page.getByRole("navigation", { name: "页面" });
-  await nav.getByRole("button", { name: "持仓", exact: true }).click();
-  await nav.getByRole("button", { name: "总览", exact: true }).click();
-  assert.equal(await page.locator(".daily-close-drivers").getAttribute("open"), null);
-  await page.locator(".daily-close-drivers summary").click();
-  assert.equal(await page.locator(".daily-close-drivers").getAttribute("open"), "");
+  // Each holding's share of the close sits in its 收盘变动 cell, on one scale; the sample's holdings make
+  // up the whole close change, so there is no separate contributors block.
+  assert.equal(await page.locator(".daily-close-drivers, .daily-close-others").count(), 0);
+  const bars = await top.locator("td.holding-close").evaluateAll((cells) => cells.map((cell) =>
+    Math.round(cell.querySelector(".daily-impact-track i")?.getBoundingClientRect().width ?? 0)));
+  assert.ok(bars[0] > bars[2] && bars[2] > bars[1] && bars[1] > 0 && bars[3] === 0, bars.join());
 
   // The valuation date is in the header; account dates and the hero repeat it only when they differ.
   assert.equal(await page.locator(".daily-assets .account-block .close-badge").count(), 0);
   assert.ok(await page.locator(".daily-assets .overview-total-label time").evaluate((el) => el.getBoundingClientRect().width <= 1));
-  assert.match(await page.locator(".daily-assets .overview-total").getAttribute("aria-describedby"), /-date$/);
+  assert.match(await page.locator(".daily-assets .overview-total").getAttribute("aria-describedby"), /-date \S+-mix$/);
 
   // The period FX gain is stated once, in the breakdown, whose FX row leads to the FX card.
   const fx = page.locator(".daily-period .overview-fx");
@@ -124,10 +133,10 @@ async function verifyDailyConsistency(app, page) {
   const texts = async (selector) => (await page.locator(selector).allInnerTexts()).map(figure);
   const amounts = [
     ...(await texts(".daily-assets .overview-total .d .delta")),
-    ...(await texts(".daily-composition dd strong")),
-    ...(await texts(".daily-period .kpi .v")).filter((_, i) => i !== 1),
+    ...(await texts(".daily-period-strip .daily-period-gain .kpi .v")),
+    ...(await texts(".daily-period .kpi .v")),
     ...(await texts(".daily-period .overview-breakdown dd")),
-    ...(await texts(".daily-close-drivers summary strong, .daily-close-drivers .daily-impact-amount")),
+    ...(await texts(".daily-positions td.holding-close .delta")),
   ];
   assert.ok(amounts.length >= 12 && amounts.every((v) => money.test(v)), amounts.join(" | "));
 
@@ -141,7 +150,7 @@ async function verifyDailyConsistency(app, page) {
       probe.remove();
       return value;
     };
-    const kpis = [...document.querySelectorAll(".daily-period .kpi .v")];
+    const kpis = [...document.querySelectorAll(".daily-period-strip .kpi .v")];
     return {
       gainWeight: getComputedStyle(kpis[0]).fontWeight,
       twrWeight: getComputedStyle(kpis[1].querySelector("em")).fontWeight,
@@ -181,34 +190,57 @@ async function verifyDailyConsistency(app, page) {
   await page.waitForFunction(() => document.activeElement?.closest(".overview-fx") && document.activeElement.tagName === "BUTTON");
   await resizeContent(app, page, 1366, 768);
 
-  // Period presets: one tab stop, ←/→/Home/End move focus without choosing, and 自定义… opens a range.
-  const period = page.locator(".overview > .period-row");
-  const buttons = period.locator(".seg > button");
-  assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.tabIndex)), [-1, -1, -1, -1, -1, 0, -1, -1, -1]);
+  // Period presets sit in the period strip: four presets and 更多, one tab stop, ←/→/Home/End move focus
+  // without choosing; ↓ opens 更多, whose items take ↑/↓/Home/End, Escape returns to the button, and
+  // 自定义… opens a range. The group caption below names the period once.
+  const period = page.locator(".daily-period-strip .period-row");
+  const buttons = period.locator(".seg > button, .period-more > button");
+  assert.deepEqual(await buttons.allInnerTexts(), ["本月", "今年以来", "近一年", "全部", "更多"]);
+  assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.tabIndex)), [-1, 0, -1, -1, -1]);
   await period.getByRole("button", { name: "今年以来", exact: true }).focus();
   const focused = () => page.evaluate(() => document.activeElement.textContent);
   await page.keyboard.press("ArrowRight");
   assert.equal(await focused(), "近一年");
   await page.keyboard.press("End");
-  assert.equal(await focused(), "自定义…");
+  assert.equal(await focused(), "更多");
   await page.keyboard.press("ArrowRight");
-  assert.equal(await focused(), "本日");
+  assert.equal(await focused(), "本月");
   await page.keyboard.press("ArrowLeft");
-  assert.equal(await focused(), "自定义…");
+  assert.equal(await focused(), "更多");
+  await page.keyboard.press("ArrowDown");
+  const menu = period.getByRole("menu", { name: "更多期间" });
+  await menu.waitFor();
+  assert.deepEqual(await menu.getByRole("menuitemradio").allInnerTexts(), ["本日", "本周", "近 3 月", "近 6 月", "自定义…"]);
+  assert.equal(await focused(), "本日");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  assert.equal(await focused(), "更多");
   assert.equal(await period.getByRole("button", { name: "今年以来", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  assert.equal(await focused(), "自定义…");
   await page.keyboard.press("Enter");
   await period.getByLabel("期间起点").waitFor();
   assert.equal(await period.getByLabel("期间起点").inputValue(), "2026-09-30");
-  assert.equal(await page.locator(".daily-period .kpi .k").nth(1).innerText(), "期间时间加权收益率");
-  await period.getByRole("button", { name: "今年以来", exact: true }).click();
+  assert.equal(await page.locator(".daily-period-strip .kpi .k").nth(1).innerText(), "时间加权收益率");
+  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "自定义 · 2026-09-30 至 2026-10-30");
+  assert.equal(await period.getByRole("button", { name: "更多期间，已选 自定义" }).getAttribute("tabindex"), "0");
+  await choosePeriod(page.locator(".daily-period-strip"), "近 3 月");
   await period.getByLabel("期间起点").waitFor({ state: "detached" });
+  assert.equal(await period.locator(".period-more > button").innerText(), "近 3 月");
+  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "近 3 月 · 2026-09-30 至 2026-10-30");
+  await period.getByRole("button", { name: "今年以来", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".period-more > button")?.textContent === "更多");
 }
 
 async function verifyDailyCopy(page) {
   // The heading counts the holdings listed; the sample has four.
   await page.getByRole("region", { name: "前 4 大持仓", exact: true }).getByText("前 4 合计").waitFor();
-  const labels = page.locator(".daily-period .kpi .k");
-  assert.equal(await labels.nth(1).innerText(), "今年以来时间加权收益率", "the TWR names its period");
+  // The period is named once, in the controls and the group caption; each figure keeps its own name.
+  const labels = page.locator(".daily-period-strip .kpi .k");
+  assert.deepEqual(await labels.allInnerTexts(), ["投资盈亏", "时间加权收益率"]);
+  assert.equal(await page.locator(".daily-period-strip .period-row .cap").innerText(), "2026-09-30 至 2026-10-30（记录始于 2026-09-30）");
+  assert.equal(await page.locator(".daily-period .daily-group-head .cap").innerText(), "今年以来 · 2026-09-30 至 2026-10-30");
   // The axis uses 万 and carries the unit once, on its top tick.
   const ticks = await page.locator(".overview-trend .ch-left-ticks text").allTextContents();
   assert.ok(ticks.every((tick) => /万$/.test(tick)) && ticks.filter((tick) => tick.includes("A$")).length === 1, ticks.join(" "));
@@ -220,18 +252,17 @@ async function verifyDailyCopy(page) {
 
   const info = page.locator(".daily-groups .term-info");
   assert.deepEqual(await info.evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))), [
-    "总资产：查看定义和算法", "持仓盈亏：查看定义和算法", "今年以来投资盈亏：查看定义和算法",
-    "今年以来时间加权收益率：查看定义和算法", "今年以来净投入：查看定义和算法", "盈亏构成：查看定义和算法",
-    "最近收盘汇率变动：查看定义和算法",
+    "总资产：查看定义和算法", "投资盈亏：查看定义和算法", "时间加权收益率：查看定义和算法", "持仓盈亏：查看定义和算法",
+    "净投入：查看定义和算法", "盈亏构成：查看定义和算法", "最近收盘汇率变动：查看定义和算法",
   ]);
   // The icon is quieter than the figure it explains.
-  const weights = await page.locator(".daily-period .kpi").nth(1).evaluate((kpi) => ({
+  const weights = await page.locator(".daily-period-strip .daily-period-twr .kpi").evaluate((kpi) => ({
     icon: kpi.querySelector(".term-info svg").getBoundingClientRect().height,
     figure: parseFloat(getComputedStyle(kpi.querySelector(".v")).fontSize),
   }));
   assert.ok(weights.icon < weights.figure, JSON.stringify(weights));
   // Keyboard: the TWR definition opens in the inspector and focus comes back to its icon.
-  const twr = info.nth(3);
+  const twr = info.nth(2);
   await twr.focus();
   await page.keyboard.press("Enter");
   const panel = page.locator(':is(dialog[open], aside.insp)[aria-label="口径说明"]');
@@ -239,7 +270,7 @@ async function verifyDailyCopy(page) {
   assert.match(await panel.innerText(), /这是本应用显示的唯一收益率[\s\S]*算法：每日收盘估值按澳元计[\s\S]*年化收益/);
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "今年以来时间加权收益率：查看定义和算法");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "时间加权收益率：查看定义和算法");
   // The hero's icon sits beside the hero button, not inside it, and explains both of its figures.
   assert.equal(await page.locator(".overview-total .term-info").count(), 0);
   await info.first().click();
@@ -252,7 +283,7 @@ async function verifyLayoutChoice(app, page) {
   const picker = page.getByRole("combobox", { name: "总览布局" });
   const scope = page.locator(".header-tools .account-scope");
   const date = page.getByLabel("估值日");
-  const period = page.locator(".overview > .period-row");
+  const period = page.locator(".overview .period-row");
   const total = page.locator(".overview-total .v");
   const gain = page.locator(".overview-trend .seg button").nth(1);
   assert.equal(await picker.inputValue(), "classic");
@@ -281,11 +312,13 @@ async function verifyLayoutChoice(app, page) {
       assert.equal(await gain.getAttribute("aria-pressed"), "true");
       assert.equal(await period.getByRole("button", { name: "本月", exact: true }).getAttribute("aria-pressed"), "true");
       assert.equal(await page.getByText("先看资产与走势", { exact: true }).count(), 0);
-      assert.ok(await page.locator(".overview").evaluate(root => {
-        const row = root.firstElementChild;
-        return row.classList.contains("period-row") &&
+      // Classic keeps the control above the page; daily puts it beside the hero, over what it sets.
+      assert.equal(await period.count(), 1);
+      assert.ok(await page.locator(".overview").evaluate((root, daily) => {
+        const row = root.querySelector(".period-row");
+        return daily ? row.parentElement.classList.contains("daily-period-strip") : row === root.firstElementChild &&
           Math.abs(row.firstElementChild.getBoundingClientRect().left - root.getBoundingClientRect().left) < 1;
-      }));
+      }, choice === "daily"));
     }
   }
 
@@ -406,9 +439,8 @@ async function verifyLayoutChoice(app, page) {
         }
       }
     }
-    const presetsGroup = overview.getByRole("group", { name: "期间" });
     for (const [label, start] of [["本日", "2026-10-29"], ["本周", "2026-10-23"]]) {
-      await presetsGroup.getByRole("button", { name: label, exact: true }).click();
+      await choosePeriod(overview, label);
       await kpis.getByText(label + "投资盈亏", { exact: true }).waitFor();
       await chart.focus();
       await chart.press("Home");

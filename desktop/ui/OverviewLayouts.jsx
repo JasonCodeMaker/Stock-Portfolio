@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "./i18n";
 import { Icon } from "./icons";
-import { AssetComposition, CloseDrivers, HoldingsGainGaps, LedgerStatus } from "./DailyOverviewDetails";
+import { HoldingsGainGaps, LedgerStatus } from "./DailyOverviewDetails";
 
 export function ClassicOverviewLayout({ wide, panels }) {
   const { t } = useI18n();
@@ -30,7 +30,10 @@ export function ClassicOverviewLayout({ wide, panels }) {
   );
 }
 
-export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports, openHolding, gainInfo }) {
+// The first screen answers the three daily questions: today's change (in the hero), this period's
+// gain and return (in the period strip beside it, with the control that sets the period), and
+// whether the ledger can be trusted (the status line under both). Detail follows below.
+export function DailyOverviewLayout({ d, wide, panels, openImports, openHolding, gainInfo }) {
   const { t } = useI18n();
   return (
     <div className={wide ? "daily-groups overview-layout" : "daily-groups"}>
@@ -40,7 +43,13 @@ export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports, 
             <div className="daily-native-part">
               {panels.total}
             </div>
-            <AssetComposition d={d} onDetails={openAssets}/>
+            <section className="daily-period-strip" aria-label={t("overview.daily.period")}>
+              {panels.periodControl}
+              <div className="daily-strip-metrics">
+                <div className="daily-native-part daily-period-gain">{panels.periodGain}</div>
+                <div className="daily-native-part daily-period-twr">{panels.returnRate}</div>
+              </div>
+            </section>
           </div>
           <LedgerStatus d={d} onOpen={openImports}/>
           <div className="daily-native-part">
@@ -55,25 +64,20 @@ export function DailyOverviewLayout({ d, wide, panels, openAssets, openImports, 
               {d.holdings.openGain == null ? <HoldingsGainGaps d={d} openHolding={openHolding} info={gainInfo}/> : panels.holdingsGain}
             </div>
           </header>
-          <CloseDrivers d={d}/>
           <div className="daily-native-part">
             {panels.holdings}
+            {panels.closeOthers}
           </div>
         </section>
       </div>
       <div className="overview-rail">
         {wide && <div className="card daily-group daily-wide-accounts"><div className="daily-native-part">{panels.accounts}</div></div>}
-        <section className="card daily-group daily-period" aria-label={t("overview.daily.period")}>
+        <section className="card daily-group daily-period" aria-label={t("overview.daily.periodDetails")}>
           <header className="daily-group-head">
-            <h2 className="overview-icon-heading"><Icon name="periodReturn" />{t("overview.daily.period")}</h2>
+            <h2 className="overview-icon-heading"><Icon name="periodReturn" />{t("overview.daily.periodDetails")}</h2>
+            {panels.periodCaption && <span className="cap">{panels.periodCaption}</span>}
           </header>
           <div className="daily-period-metrics">
-            <div className="daily-native-part">
-              {panels.periodGain}
-            </div>
-            <div className="daily-native-part">
-              {panels.returnRate}
-            </div>
             <div className="daily-native-part">
               {panels.netFlow}
             </div>

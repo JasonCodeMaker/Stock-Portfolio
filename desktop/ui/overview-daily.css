@@ -64,14 +64,30 @@
 .daily-ledger-account .warn { font-weight: 600; }
 .daily-ledger-status .overview-all { margin-inline-start: auto; font-size: 12px; }
 
-.daily-composition { min-width: 0; align-self: center; padding: var(--band-block) var(--band-inline); }
-.daily-composition-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
-.daily-composition-head h2 { margin: 0; }
-.daily-composition dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 16px; margin: 0; }
-.daily-composition dt { color: var(--l2); font-size: 13px; }
-.daily-composition dd { display: flex; gap: 2px 8px; align-items: baseline; flex-wrap: wrap; margin: 2px 0 0; }
-.daily-composition dd strong { font-size: 16px; }
-.daily-composition dd small, .daily-close-drivers > small { color: var(--l2); }
+/* Today's change is the second answer: its own line under the total, below it in size, above every other figure. */
+.daily-assets .overview-total .daily-close-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-weight: 400; }
+.daily-assets .overview-total .daily-close-change > .delta { font: 600 22px/28px var(--display); }
+.daily-assets .overview-total .daily-close-change > .delta i { margin-inline-end: 4px; }
+.daily-assets .overview-total .daily-close-change > .delta em { font-weight: 400; }
+.daily-assets .overview-total .daily-close-change > .cap { margin: 0; font-size: 13px; }
+/* The asset mix: one quiet line; 金额明细 behind the hero has the amounts. */
+.daily-assets .overview-total .daily-mix {
+  display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--hero-text) 22%, transparent);
+  font-size: 12px; line-height: 16px; font-weight: 400; opacity: .84; font-variant-numeric: tabular-nums;
+}
+/* The period strip: this period's gain and return beside the hero, under the control that sets the period. */
+.daily-period-strip {
+  display: grid; align-content: center; gap: 12px; min-width: 0; padding: var(--band-block) var(--band-inline);
+}
+.daily-period-strip .period-row { gap: 6px 12px; }
+.daily-period-strip .period-row > .cap, .daily-period-strip .period-row > .period-range { flex-basis: 100%; }
+.daily-strip-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 24px; }
+.daily-strip-metrics > .daily-native-part, .daily-strip-metrics .kpi {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 2px;
+}
+.daily-strip-metrics .kpi .k { align-self: end; }
+.daily-strip-metrics .kpi .v { font-size: 22px; line-height: 28px; }
+.daily-strip-metrics .kpi .d { color: var(--l2); font-size: 12px; font-weight: 400; }
 .daily-group .overview-all { min-height: 26px; font-size: 13px; }
 .daily-positions .kpi { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; }
 .daily-positions .daily-group-head { justify-content: flex-start; gap: 4px 16px; }
@@ -95,37 +111,39 @@
 .daily-positions .daily-gain-gap > span + span::before { content: " · "; }
 .daily-positions .daily-gain-gap .overview-all { min-height: 0; font-size: inherit; }
 .daily-positions .daily-gain-gaps .d { font-weight: 400; }
-.daily-close-drivers { padding-inline: var(--band-inline); background: var(--band-secondary); border-block: 1px solid var(--band-edge); }
 .daily-positions > .daily-native-part, .daily-period-details { padding: var(--band-block) var(--band-inline); }
-.daily-close-drivers > summary {
-  display: flex; align-items: center; gap: 10px; min-height: 42px; color: var(--l1); cursor: pointer; list-style: none;
+.daily-positions .daily-group-head { border-bottom: 1px solid var(--band-edge); }
+/* Each holding's share of the close change sits in its own column cell, before the amount. */
+.holding-list td.holding-close { white-space: nowrap; }
+.holding-close-line { display: grid; grid-template-columns: 44px auto; justify-content: space-between; align-items: center; column-gap: 12px; }
+.holding-close-line > .daily-impact-track { grid-column: 1; }
+.holding-close-line > .delta { grid-column: 2; justify-self: end; }
+@container (max-width: 470px) {
+  .holding-close-line > .daily-impact-track { display: none; }
 }
-.daily-close-drivers > summary::-webkit-details-marker { display: none; }
-.daily-close-drivers > summary::before { content: ""; width: 6px; height: 6px; border: solid var(--l2); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
-.daily-close-drivers[open] > summary::before { transform: rotate(135deg); }
-.daily-close-drivers > summary strong { margin-inline-start: auto; font-size: 14px; }
-.daily-close-drivers > summary:hover span { text-decoration: underline; }
-.daily-close-drivers table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-.daily-close-drivers :is(td,th) { border: 0; padding: 3px 0; }
-.daily-close-drivers th { text-align: left; width: 24%; font-size: 13px; font-weight: 500; }
-.daily-close-drivers .daily-impact-cell { padding-inline: 10px 16px; }
+/* What the table does not show of the close change: cash, account items, holdings off the table. */
+.daily-close-others { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--band-edge); }
+.daily-close-others h3 { margin: 0 0 4px; color: var(--l2); font-size: 12px; font-weight: 600; }
+.daily-close-others table { width: 100%; border-collapse: collapse; }
+.daily-close-others :is(td,th) { border: 0; padding: 3px 0; height: auto; }
+.daily-close-others th { text-align: left; font-size: 13px; font-weight: 400; }
+.daily-close-others .daily-impact-cell { width: 44px; padding-inline: 16px 10px; }
+.daily-close-note { margin: 10px 0 0; }
 .daily-impact-track { position: relative; display: block; width: 100%; height: 4px; }
 .daily-impact-track.split-axis::before { content: ""; position: absolute; left: 50%; top: -3px; height: 10px; border-left: 1px solid var(--l3); }
 .daily-impact-track i { position: absolute; height: 100%; border-radius: 2px; }
 .daily-impact-track .rise { left: 0; background: var(--up); }
 .daily-impact-track.split-axis .rise { left: 50%; }
 .daily-impact-track .fall { right: 50%; background: var(--down); }
-.daily-close-drivers .daily-impact-amount { text-align: right; white-space: nowrap; width: 1%; font-weight: 600; }
-.daily-close-drivers .cap { margin: 0 0 10px; }
+.daily-close-others .daily-impact-amount { text-align: right; white-space: nowrap; width: 1%; }
+/* Net inflows explain the gain; they do not answer a daily question, so they read as a quiet figure. */
 .daily-period-metrics {
-  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px 18px;
   padding: var(--band-block) var(--band-inline); background: var(--band-secondary); border-block: 1px solid var(--band-edge);
 }
-/* Label, figure and caption share rows across the three metrics, so a wrapped label never lowers one figure. */
-.daily-period-metrics > .daily-native-part, .daily-period-metrics .kpi {
-  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0;
-}
-.daily-period-metrics .kpi .k { align-self: end; }
+.daily-period-metrics .kpi { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 2px 16px; }
+.daily-period-metrics .kpi .v { grid-column: 2; grid-row: 1; font-size: 18px; line-height: 24px; }
+.daily-period-metrics .kpi .d { grid-column: 1 / -1; color: var(--l2); font-size: 12px; font-weight: 400; }
+.daily-period .daily-group-head .cap { font-variant-numeric: tabular-nums; }
 
 .daily-period-details { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
 .daily-period-details > .daily-native-part + .daily-native-part { border-top: 1px solid var(--band-edge); padding-top: 12px; }
@@ -141,7 +159,6 @@
   }
 }
 @container (max-width: 420px) {
-  .daily-period-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .daily-positions .daily-group-head { display: grid; }
 }
 
@@ -154,7 +171,6 @@
 
 [data-aspect="21:9"] .daily-groups .daily-group-head { min-height: 36px; align-items: center; }
 [data-aspect="21:9"] .daily-groups .row { margin-bottom: 8px; }
-[data-aspect="21:9"] .daily-groups .daily-close-drivers > summary { min-height: 32px; }
 [data-aspect="21:9"] .daily-period-details .overview-breakdown dl > div { grid-template-columns: minmax(5em, auto) 1fr auto; gap: 8px; padding-block: 2px; }
 [data-aspect="21:9"] .daily-period-details .breakdown-track { grid-column: 2; grid-row: 1; }
 [data-aspect="21:9"] .daily-period-details .overview-breakdown dd { grid-column: 3; }

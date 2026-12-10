@@ -12,6 +12,7 @@ import { useI18n } from "./i18n.jsx";
 import { Icon } from "./icons";
 import { ClassicOverviewLayout, DailyOverviewLayout } from "./OverviewLayouts";
 import { Labelled, TermDetail, TermInfo } from "./Terms";
+import { assetMix, closeAttribution, ImpactBar, OtherCloseMoves } from "./DailyOverviewDetails";
 import "./overview.css";
 import "./overview-daily.css";
 
@@ -124,7 +125,7 @@ function AssetDetails({ d, onClose }) {
 // Series 1 is "my portfolio"; holdings take the rest of the fixed order, largest first.
 const holdingColor = (i) => seriesColor(i + 1);
 
-function TopHoldings({ top, total, unpriced, canStack, live, selected, openHolding, viewAll }) {
+function TopHoldings({ top, total, unpriced, canStack, live, selected, openHolding, viewAll, attribution, closeRange }) {
   const { t } = useI18n();
   const share = total > 0 ? top.reduce((sum, s) => sum + s.value, 0) / total : null;
   // Name the holdings actually listed: "top 5" only when five are shown.
@@ -149,7 +150,7 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
           <thead><tr>
             <th scope="col">{t("overview.col.holding")}</th>
             <th scope="col">{t("overview.col.value")}</th>
-            <th scope="col">{live ? t("overview.recentCloseChange") : t("overview.closeChange")}</th>
+            <th scope="col" title={closeRange}>{live ? t("overview.recentCloseChange") : t("overview.closeChange")}</th>
             <th scope="col" title={t("overview.cumulativeGainTitle")}>{t("overview.col.cumulativeGain")}</th>
           </tr></thead>
           <tbody>
@@ -162,7 +163,13 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
                   <span className="holding-weight cap">{pct(total > 0 ? s.value / total : null)}</span>
                 </span></td>
                 <td className="holding-value">{aud(s.value, 2)}</td>
-                <td><Delta amount={live ? s.recentCloseChange : s.today?.change} /></td>
+                {/* Daily: the bar is this holding's share of the close, only when every share adds up to it. */}
+                <td className={attribution ? "holding-close" : undefined}>
+                  {attribution ? <span className="holding-close-line">
+                    <ImpactBar change={attribution.table.get(s.key)} attribution={attribution} />
+                    <Delta amount={live ? s.recentCloseChange : s.today?.change} />
+                  </span> : <Delta amount={live ? s.recentCloseChange : s.today?.change} />}
+                </td>
                 <td className="holding-gain">{s.cumulativeGain == null
                   ? <span className="cap">{t("common.pending")}</span> : <Delta amount={s.cumulativeGain} />}</td>
               </tr>
@@ -327,7 +334,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       type="button"
       className={"card kpi hero overview-total" + (partial ? " is-partial" : "")}
       aria-label={t("overview.totalAssetsAria", { label: valueLabel, value: incomplete && !partial ? t("overview.incompleteSubtotal") + " " + balance : balance })}
-      aria-describedby={asOf ? dailyId + " " + dailyId + "-date" : dailyId}
+      aria-describedby={[dailyId, asOf && dailyId + "-date", daily && dailyId + "-mix"].filter(Boolean).join(" ")}
       onClick={openAssets}
     >
       <span className="k overview-total-label">
@@ -337,17 +344,44 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
           {daily ? t("overview.daily.asOf", { date: asOf }) : asOf}</time>}
       </span>
       <span className="v">{balance}</span>
-      <span className="d" id={dailyId}>
+      <span className={daily ? "d daily-close-change" : "d"} id={dailyId}>
         {partial ? <span className="asof daily-partial-notice">{t("overview.daily.incomplete")}
           {missingQuotes.length > 0 && t("common.middot") + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span>
           : incomplete ? <span>{t("overview.incompleteSubtotal")}</span> : market ?
           <><Delta amount={market.recentCloseChange.total} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
           <><Delta amount={d.today?.change} rate={d.today?.twr} /> <span className="cap">{t("overview.closeChange")}</span></>}
       </span>
+      {daily && <span className="daily-mix" id={dailyId + "-mix"}>{assetMix(d, t)}</span>}
     </button>
   );
+  // Daily states the period once, in the group's caption; each figure keeps its own name.
+  const periodName = (key, dailyKey) => daily ? t(dailyKey) : t(key, { period: span });
+  const periodControl = (
+    <PeriodControl
+      filters={filters}
+      range={d.start && { from: d.start, to: periodEnd, clipped: period?.period.clipped }}
+      valuationDate={d.date}
+      custom={daily}
+      onChange={onFilters}
+    >
+      {stale && (
+        <span className="asof period-asof" role="note"
+          title={t("overview.periodAsOfHint", { date: period.valuedThrough, valuation: periodEnd })}>
+          {t("overview.periodAsOf", { date: period.valuedThrough })}
+        </span>
+      )}
+    </PeriodControl>
+  );
+  const attribution = daily ? closeAttribution(d, top.map((s) => s.key), t) : null;
+  const closeRange = daily && d.today?.previous && d.today?.date ? d.today.previous + " " + t("period.toWord") + " " + d.today.date : undefined;
   const panels = {
     breakdown,
+    periodControl,
+    periodCaption: d.start && t("overview.daily.periodCaption", {
+      period: isCustom(filters) ? t("period.customLabel") : span,
+      range: d.start === periodEnd ? periodEnd : d.start + " " + t("period.toWord") + " " + periodEnd,
+    }),
+    closeOthers: <OtherCloseMoves attribution={attribution} holdings={top.length > 0} />,
     // The hero is one button; its definition sits beside it, never inside it.
     total: daily ? <>{hero}{info(heroTerms, valueLabel, "hero-term")}</> : hero,
     holdingsGain: (
@@ -358,21 +392,21 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     ),
     periodGain: (
       <Metric
-        label={t("overview.periodGain", { period: span })}
-        info={info(["investmentGain"], t("overview.periodGain", { period: span }))}
+        label={periodName("overview.periodGain", "overview.daily.gain")}
+        info={info(["investmentGain"], periodName("overview.periodGain", "overview.daily.gain"))}
         value={<Delta amount={period?.gain} />}
         caption={t("overview.openingCaption", { value: amount(period?.startValue) })}
       />
     ),
     returnRate: (
-      <Metric label={t("overview.twr", { period: span })} info={info(["twr", "annualised"], t("overview.twr", { period: span }))}
+      <Metric label={periodName("overview.twr", "overview.daily.twr")} info={info(["twr", "annualised"], periodName("overview.twr", "overview.daily.twr"))}
         value={<Delta rate={period?.twr} />}
         caption={period?.annualised != null && t("overview.annualisedCaption", { rate: signedPct(period.annualised) })} />
     ),
     netFlow: (
       <Metric
-        label={t("overview.periodNetFlow", { period: span })}
-        info={info(["netFlow"], t("overview.periodNetFlow", { period: span }))}
+        label={periodName("overview.periodNetFlow", "overview.daily.netFlow")}
+        info={info(["netFlow"], periodName("overview.periodNetFlow", "overview.daily.netFlow"))}
         value={amount(period?.netFlow)}
         caption={t("overview.cumulativeCaption", { value: amount(period?.cumulativeNetFlow) })}
       />
@@ -384,7 +418,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       <TopHoldings top={top} total={d.portfolio.totalAud} live={Boolean(market)} selected={group?.key}
         unpriced={d.holdings.securities.some((s) => s.value == null)}
         canStack={d.rows.every((r) => r.audValue != null && r.audValue >= 0)}
-        openHolding={openHolding} viewAll={viewAllHoldings} />
+        openHolding={openHolding} viewAll={viewAllHoldings} attribution={attribution} closeRange={closeRange} />
     ),
     accounts: (
       <Accounts accounts={d.byAccount} total={total} live={Boolean(market)} date={d.date} />
@@ -400,22 +434,9 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     <div className="overview" ref={root} onKeyDown={(e) => {
       if (!repair && e.target.closest("[data-row], .insp, dialog")) holdingKeys(e);
     }}>
-      <PeriodControl
-        filters={filters}
-        range={d.start && { from: d.start, to: periodEnd, clipped: period?.period.clipped }}
-        valuationDate={d.date}
-        custom={daily}
-        onChange={onFilters}
-      >
-        {stale && (
-          <span className="asof period-asof" role="note"
-            title={t("overview.periodAsOfHint", { date: period.valuedThrough, valuation: periodEnd })}>
-            {t("overview.periodAsOf", { date: period.valuedThrough })}
-          </span>
-        )}
-      </PeriodControl>
+      {!daily && periodControl}
       {daily
-        ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels} openAssets={openAssets}
+        ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels}
           openImports={() => onPage("imports")} openHolding={openHolding}
           gainInfo={info(["holdingsGain"], t("overview.holdingsGain"))} />
         : <ClassicOverviewLayout wide={aspect === "21:9"} panels={panels} />}

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { resizeContent } = require("./fixtures/display.cjs");
+const { choosePeriod } = require("./fixtures/period.cjs");
 
 // A first launch shows the onboarding page before the welcome page.
 async function skipOnboarding(page) {
@@ -212,7 +213,7 @@ async function seedFullYear(app, root) {
     const overviewGain = await gainNumbers(annual.getByRole("region", { name: "盈亏构成" }).locator("dd"));
     assert.deepEqual(overviewGain, reviewGain);
     await annualNav.getByRole("button", { name: "收益复盘", exact: true }).click();
-    await annual.getByRole("group", { name: "期间" }).getByRole("button", { name: "自定义…" }).click();
+    await choosePeriod(annual, "自定义…");
     const customEnd = annual.getByLabel("期间终点");
     await customEnd.fill("2026-01-01");
     assert.equal(await customEnd.inputValue(), "2025-12-31");

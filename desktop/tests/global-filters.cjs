@@ -6,6 +6,7 @@ const assert = require("node:assert/strict"),
   fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
+const { choosePeriod, chosenPeriods } = require("./fixtures/period.cjs");
 const root = path.join(__dirname, ".."),
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "stack-portfolio-filters-"));
 const env = {
@@ -42,9 +43,8 @@ async function launch() {
     // The head names the valuation date, the last sample close, rather than 「今天」.
     const latest = /^估值日 (2026-)?10-30$/;
     const page = (name) => p.getByRole("navigation", { name: "页面" }).getByRole("button", { name, exact: true }).click();
-    const preset = (name) => p.getByRole("group", { name: "期间" }).getByRole("button", { name, exact: true });
-    const pressed = () =>
-      p.getByRole("group", { name: "期间" }).locator("button[aria-pressed=true]").allInnerTexts();
+    const preset = (name) => ({ click: () => choosePeriod(p, name) });
+    const pressed = () => chosenPeriods(p);
 
     // The four analysis pages carry the account scope and the valuation date; the maintenance pages do not.
     for (const name of ["总览", "收益复盘", "配置分析", "持仓"]) {
@@ -64,7 +64,8 @@ async function launch() {
     await page("总览");
     assert.deepEqual(await pressed(), ["今年以来"]);
     const labels = ["本日", "本周", "本月", "近 3 月", "近 6 月", "今年以来", "近一年", "全部"];
-    assert.deepEqual(await p.getByRole("group", { name: "期间" }).getByRole("button").allTextContents(), labels);
+    // Four presets show; the rest are in 更多.
+    assert.deepEqual(await p.getByRole("group", { name: "期间" }).getByRole("button").allTextContents(), ["本月", "今年以来", "近一年", "全部", "更多"]);
     for (const label of labels) {
       await preset(label).click();
       await p.getByRole("region", { name: "关键数字" }).getByText(label + "投资盈亏", { exact: true }).waitFor();

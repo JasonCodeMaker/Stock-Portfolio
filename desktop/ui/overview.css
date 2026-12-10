@@ -93,7 +93,8 @@
 .overview :is(.holding-list, .account-block, .overview-fx) { font-variant-numeric: tabular-nums; }
 .fx-head > div, .account-balance { display: grid; gap: 4px; }
 .fx-head > div:last-child, .account-balance { text-align: right; }
-.fx-head strong { font-size: 21px; }
+/* US$ exposure is context for the period FX gain, quieter than the answers above it. */
+.fx-head strong { font-size: 16px; line-height: 22px; }
 .fx-recent { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--sep); }
 .overview-fx:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .overview .delta { max-width: 100%; }

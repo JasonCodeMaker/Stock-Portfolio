@@ -27,6 +27,7 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: typeof 
 const region = (scope, name) => scope.getByRole("region", { name, exact: true });
 const nav = (p) => p.getByRole("navigation", { name: "页面" });
 const preset = (p, name) => button(p.getByRole("group", { name: "期间" }), name);
+const { choosePeriod } = require("./fixtures/period.cjs");
 const title = (p, name) => p.getByRole("heading", { level: 1, name, exact: true });
 const welcome = (p) => button(p, /^打开示例账本/);
 const updateAll = (p) => button(p.locator(".imp-head"), "一键更新全部账户");
@@ -335,7 +336,7 @@ async function verifyNotes(p) {
   await scope.getByLabel("Webull Australia").uncheck();
   await button(scope, "应用").click();
   await p.getByRole("img", { name: "累计收益曲线", exact: true }).waitFor();
-  await preset(p, "自定义…").click();
+  await choosePeriod(p, "自定义…");
   await p.getByLabel("期间起点").fill("2026-10-16");
   await p.getByLabel("期间终点").fill("2026-10-22");
   await button(p, "逐日数据").click();
