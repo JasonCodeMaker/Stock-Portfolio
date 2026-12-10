@@ -236,7 +236,13 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const periodEnd = d.end ?? d.date;
   const stale = Boolean(period?.valuedThrough && periodEnd && period.valuedThrough < periodEnd);
   const market = d.currentMarket;
-  const valueLabel = market ? t("overview.currentValuation") : t("overview.totalAssets");
+  const { total } = d.valuation;
+  const daily = layout === "daily";
+  const incomplete = daily ? total == null : market?.incomplete;
+  // Daily names a partial sum for what it is; it is never the total assets.
+  const partial = daily && incomplete;
+  const valueLabel = partial ? t("overview.daily.pricedSubtotal")
+    : market ? t("overview.currentValuation") : t("overview.totalAssets");
   const periodFx = d.breakdown?.parts.fx;
   const items = d.breakdown?.items ?? breakdownKeys.map((key) => ({ key, label: t(`overview.breakdown.${key}`), value: null }));
   const maxPart = Math.max(1, ...items.map((item) => Math.abs(item.value)));
@@ -257,9 +263,6 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       </dl>
     </section>
   );
-  const { total } = d.valuation;
-  const daily = layout === "daily";
-  const incomplete = daily ? total == null : market?.incomplete;
   const balance = aud(incomplete ? d.known : total, 2);
   const asOf = daily ? d.date : !market && d.today?.date;
   const missingQuotes = daily && incomplete ? [...new Set(d.rows
@@ -273,13 +276,15 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     .sort((a, b) => (b.audValue ?? -Infinity) - (a.audValue ?? -Infinity))[0];
   const position = largestPosition(group);
   const security = position && selectedSecurity(d, { assetId: position.assetId, rowId: position.id });
-  const holdingButton = (key) => root.current?.querySelector(`[data-row="${CSS.escape(key)}"] .ticker`);
-  const openHolding = (key) => {
-    lastHolding.current = key;
-    holdingButton(key)?.focus({ preventScroll: true });
+  // A holding opens from its row, or from the daily holdings-gain gap that names it (`gap`).
+  const holdingButton = ({ key, gap }) => root.current?.querySelector(gap
+    ? `[data-gain-gap="${CSS.escape(key)}"]` : `[data-row="${CSS.escape(key)}"] .ticker`);
+  const openHolding = (key, gap = false) => {
+    lastHolding.current = { key, gap };
+    holdingButton(lastHolding.current)?.focus({ preventScroll: true });
     setDetail({ kind: "holding", key });
   };
-  const holdingKeys = useRowKeys(top.map((s) => s.key), group?.key, security ? openHolding : undefined);
+  const holdingKeys = useRowKeys(top.map((s) => s.key), group?.key, security ? (key) => openHolding(key) : undefined);
   const closeDetail = () => setDetail(null);
 
   useLayoutEffect(() => {
@@ -303,8 +308,8 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     total: (
       <button
         type="button"
-        className="card kpi hero overview-total"
-        aria-label={t("overview.totalAssetsAria", { label: valueLabel, value: incomplete ? t("overview.incompleteSubtotal") + " " + balance : balance })}
+        className={"card kpi hero overview-total" + (partial ? " is-partial" : "")}
+        aria-label={t("overview.totalAssetsAria", { label: valueLabel, value: incomplete && !partial ? t("overview.incompleteSubtotal") + " " + balance : balance })}
         aria-describedby={asOf ? dailyId + " " + dailyId + "-date" : dailyId}
         onClick={openAssets}
       >
@@ -314,7 +319,9 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
         </span>
         <span className="v">{balance}</span>
         <span className="d" id={dailyId}>
-          {incomplete ? <span>{t("overview.incompleteSubtotal")}{missingQuotes.length > 0 && " · " + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span> : market ?
+          {partial ? <span className="asof daily-partial-notice">{t("overview.daily.incomplete")}
+            {missingQuotes.length > 0 && t("common.middot") + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span>
+            : incomplete ? <span>{t("overview.incompleteSubtotal")}</span> : market ?
             <><Delta amount={market.recentCloseChange.total} rate={closeRate(total, market.recentCloseChange.total)} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
             <><Delta amount={d.today?.change} rate={d.today?.twr} currency={false} /> <span className="cap">{t("overview.closeChange")}</span></>}
         </span>
@@ -384,7 +391,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       </PeriodControl>
       {daily
         ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels} openAssets={openAssets}
-          openImports={() => onPage("imports")} />
+          openImports={() => onPage("imports")} openHolding={openHolding} />
         : <ClassicOverviewLayout wide={aspect === "21:9"} panels={panels} />}
       {detail?.kind === "assets" && <AssetDetails d={d} onClose={closeDetail} />}
       {detail?.kind === "fx" && <FxPanel fx={d.fx} periodGain={periodFx} close={closeDetail} />}

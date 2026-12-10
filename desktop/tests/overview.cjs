@@ -121,6 +121,14 @@ async function verifyLayoutChoice(app, page) {
   assert.equal(await status.locator(".daily-ledger-account").count(), 2);
   assert.match(await status.innerText(), /IBKR\s+未对账[\s\S]*Webull Australia\s+有待核对项/);
   assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
+  // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
+  const gaps = page.locator(".daily-gain-gaps");
+  assert.equal((await gaps.innerText()).replace(/\s+/g, " "), "持仓盈亏 1 项持仓缺成本：BHP › 3/4 项已知 +A$5,900.00");
+  assert.equal(await gaps.locator(".daily-gain-gap").evaluate(p => getComputedStyle(p).fontWeight), "400");
+  await gaps.getByRole("button", { name: "BHP，打开持仓详情补录" }).click();
+  await page.getByRole("button", { name: "补成本", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "补成本", exact: true }).waitFor({ state: "detached" });
   await status.getByRole("button", { name: "导入与对账 ›" }).click();
   await page.getByRole("heading", { name: "导入与对账", exact: true }).waitFor();
   await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "总览", exact: true }).click();
@@ -293,6 +301,14 @@ async function verifyLayoutChoice(app, page) {
     const top = page.getByRole("region", { name: "前 5 大持仓" });
     await top.getByText("持仓估值待补，暂无法确定前五大持仓").waitFor();
     assert.equal(await top.locator(".concentration").count(), 0);
+    // An incomplete valuation is labelled as a subtotal, never as total assets, with an amber notice.
+    await page.locator(".overview-layout-picker select").selectOption("daily");
+    const hero = page.locator(".overview-total.is-partial");
+    assert.equal(await hero.locator(".overview-total-label > span").innerText(), "可估值小计");
+    assert.match(await hero.locator(".daily-partial-notice").innerText(), /^估值不完整 · 缺报价：.*NOPRICE/);
+    assert.equal(await hero.locator(".v").evaluate(v => getComputedStyle(v).fontWeight), "400");
+    assert.match(await hero.getAttribute("aria-label"), /^可估值小计 A\$/);
+    await page.locator(".overview-layout-picker select").selectOption("classic");
   } finally {
     if (app) await app.close();
     fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

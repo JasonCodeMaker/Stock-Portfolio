@@ -1,5 +1,5 @@
 import React from "react";
-import { aud, pct, shortDay, signedAud } from "./common";
+import { aud, Delta, pct, shortDay, signedAud } from "./common";
 
 import { useI18n } from "./i18n";
 import { RecentCloseDates } from "./MarketQuotes";
@@ -30,6 +30,40 @@ export function AssetComposition({ d, onDetails }) {
       <dd><strong>{amount(row.value, t)}</strong>{row.share != null && <small>{pct(row.share)}</small>}</dd>
     </div>)}</dl>
   </section>;
+}
+
+const gapShown = 3;
+
+// Why a holding has no gain: no cost first, since a cost repair is what the inspector offers first.
+const gapReason = s => s.cost == null ? "cost" : s.value == null ? "quote" : "other";
+
+// The holdings gain cannot be stated while any holding lacks one. Say which holdings stop it, at
+// body size, each linking to the inspector that repairs it, and give the part that is known.
+export function HoldingsGainGaps({ d, openHolding }) {
+  const { t } = useI18n();
+  const { securities, gain, count } = d.holdings;
+  const groups = Map.groupBy(securities.filter(s => s.gain == null), gapReason);
+  return <div className="card kpi daily-gain-gaps">
+    <div className="k">{t("overview.holdingsGain")}</div>
+    <p className="daily-gain-gap">
+      {["cost", "quote", "other"].filter(reason => groups.has(reason)).map(reason => {
+        const list = groups.get(reason);
+        return <span key={reason}>
+          {t(`overview.daily.gap.${reason}`, { count: list.length })}
+          {list.slice(0, gapShown).map((s, i) => <React.Fragment key={s.key}>
+            {i > 0 && t("common.comma")}
+            <button type="button" className="overview-all" data-gain-gap={s.key}
+              aria-label={t("overview.daily.gap.open", { ticker: s.ticker })}
+              onClick={() => openHolding(s.key, true)}>{s.ticker}<span aria-hidden="true"> ›</span></button>
+          </React.Fragment>)}
+          {list.length > gapShown && " " + t("overview.daily.gap.more", { count: list.length - gapShown })}
+        </span>;
+      })}
+    </p>
+    {count > 0 && <span className="d">
+      {t("overview.daily.gap.known", { known: count, total: securities.length })} <Delta amount={gain}/>
+    </span>}
+  </div>;
 }
 
 // The time of a sync or import in Brisbane time, as MM-DD HH:mm (with the year when it differs).
