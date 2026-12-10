@@ -295,7 +295,7 @@ export function SecurityDetail({ d, security, onClose, openRepair, dock }) {
     : group?.weightChangePp != null ? t("holdings.detail.weightChange", { value: signedPct(group.weightChangePp / 100).replace("%", "") }) : null;
   const withinCurrency = (n) => n == null ? "—" : currency + " " + price(n);
   return (
-    <Detail title={security.ticker} onClose={onClose} wide={dock !== undefined} dock={dock}>
+    <Detail title={security.ticker} onClose={onClose} dock={dock} follow>
       <div className="holdings-detail">
         <div className="row m0 holdings-detail-meta">
           {security.name && security.name !== security.ticker && <span className="cap">{security.name}</span>}
@@ -572,7 +572,7 @@ function CashDetail({ account, onClose, dock }) {
   const { t } = useI18n();
   const rows = account.rows.filter((row) => row.type === "cash");
   return (
-    <Detail title={t("holdings.cashModalTitle", { account: account.name })} onClose={onClose} wide dock={dock}>
+    <Detail title={t("holdings.cashModalTitle", { account: account.name })} onClose={onClose} dock={dock} follow>
       <div className="holdings-detail">
         <p className="cap">{t("holdings.cashValueHeader", { value: aud(account.valuation.cash, 2) })}</p>
         {rows.length ? (

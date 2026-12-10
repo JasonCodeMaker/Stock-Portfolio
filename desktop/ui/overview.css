@@ -117,6 +117,12 @@
 .fx-table th:first-child {
   text-align: left;
 }
+/* In a narrow inspector the headers wrap, so all five columns fit beside the page. */
+@container (max-width: 460px) {
+  .fx-table :is(th, td) { padding-left: 8px; }
+  .fx-table th { white-space: normal; }
+  .fx-table thead th { height: auto; padding-block: 6px; line-height: 16px; vertical-align: bottom; }
+}
 .overview-chart > .empty {
   display: grid;
   align-content: center;
@@ -228,14 +234,25 @@
 }
 .term-info:hover { color: var(--accent); }
 .term-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; color: var(--accent); }
-.term-detail { display: grid; gap: 18px; }
+.term-info[aria-expanded="true"] { color: var(--accent); }
 .term-nowrap { white-space: nowrap; }
+/* Definition popover: a small paper card beside its icon, placed clear of the figure it explains. */
+.term-pop {
+  position: fixed; inset: auto; margin: 0; z-index: 30;
+  gap: 14px;
+  width: min(340px, calc(100vw - 16px)); max-height: min(440px, calc(100vh - 16px)); overflow: auto;
+  padding: 14px 16px; border: 1px solid var(--l3); border-radius: 8px;
+  background: var(--surface); color: var(--l1); font: 13px/20px var(--text);
+  overflow-wrap: anywhere;
+}
+.term-pop:popover-open { display: grid; }
+.term-pop:focus, .term-pop:focus-visible { outline: none; }
 .term-head { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.term-detail section { display: grid; gap: 6px; }
-.term-detail h3 { margin: 0; }
-.term-detail p { margin: 0; color: var(--l1); line-height: 1.6; }
-.term-detail .term-calc { color: var(--l2); }
-.term-detail .term-calc b { font-weight: 600; color: var(--l1); }
+.term-pop section { display: grid; gap: 4px; }
+.term-pop h3 { margin: 0; font: 600 14px/20px var(--text); }
+.term-pop p { margin: 0; }
+.term-pop .term-calc { color: var(--l2); }
+.term-pop .term-calc b { font-weight: 600; color: var(--l1); }
 .overview .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }

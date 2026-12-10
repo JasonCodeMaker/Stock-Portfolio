@@ -273,22 +273,76 @@ async function verifyDailyCopy(page) {
     figure: parseFloat(getComputedStyle(kpi.querySelector(".v")).fontSize),
   }));
   assert.ok(weights.icon < weights.figure, JSON.stringify(weights));
-  // Keyboard: the TWR definition opens in the inspector and focus comes back to its icon.
+  // Keyboard: the TWR definition opens in a popover beside its icon, never a dialog or the inspector. Focus moves
+  // into it, so a screen reader reads it; Esc closes it and focus comes back to the icon.
   const twr = info.nth(2);
   await twr.focus();
   await page.keyboard.press("Enter");
-  const panel = page.locator(':is(dialog[open], aside.insp)[aria-label="口径说明"]');
+  const panel = page.getByRole("dialog", { name: "时间加权收益率", exact: true });
   await panel.getByRole("heading", { name: "时间加权收益率", exact: true }).waitFor();
+  assert.ok(await panel.evaluate((el) => el.matches(".term-pop:popover-open") && el === document.activeElement));
+  assert.equal(await page.locator("dialog[open], aside.insp").count(), 0);
+  assert.equal(await twr.getAttribute("aria-expanded"), "true");
+  assert.equal(await twr.getAttribute("aria-controls"), await panel.getAttribute("id"));
   assert.match(await panel.innerText(), /这是本应用显示的唯一收益率[\s\S]*算法：每日收盘估值按澳元计[\s\S]*年化收益/);
   await page.keyboard.press("Escape");
-  await panel.waitFor({ state: "detached" });
+  await page.locator(".term-pop").waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "时间加权收益率：查看定义和算法");
+  assert.equal(await twr.getAttribute("aria-expanded"), "false");
   // The hero's icon sits beside the hero button, not inside it, and explains both of its figures.
   assert.equal(await page.locator(".overview-total .term-info").count(), 0);
   await info.first().click();
-  assert.deepEqual(await panel.locator("h3").allTextContents(), ["总资产", "收盘变动"]);
+  const hero = page.getByRole("dialog", { name: "总资产", exact: true });
+  assert.deepEqual(await hero.locator("h3").allTextContents(), ["总资产", "收盘变动"]);
+  // A click elsewhere closes it.
+  await page.locator(".overview-trend").click({ position: { x: 4, y: 4 } });
+  // The popover hides at once; the icon's state follows when the page hears the toggle and removes it.
+  await page.locator(".term-pop").waitFor({ state: "detached" });
+  assert.equal(await info.first().getAttribute("aria-expanded"), "false");
+}
+
+// Definitions stay clear of the figure they explain; read-only detail (金额明细, the FX by-account detail) is
+// an inspector, docked when the page keeps the work area of the smallest window and a sheet over the right of
+// the page otherwise, never a dialog. Focus moves to its heading and comes back to the opener on Esc.
+async function verifyDetailPlacement(app, page) {
+  const box = (locator) => locator.evaluate((el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; });
+  const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
+  const total = page.locator(".overview-total");
+  const inspector = page.locator("aside.insp");
+  for (const [width, height, mode] of [[1024, 650, "sheet"], [1366, 768, "sheet"], [1920, 1080, "dock"], [2560, 1080, "dock"]]) {
+    await resizeContent(app, page, width, height);
+    await page.locator(".pane").evaluate((pane) => { pane.scrollTop = 0; });
+    for (const [n, figure] of [[0, ".overview-total"], [2, ".daily-period-twr .kpi"]]) {
+      await page.locator(".daily-groups .term-info").nth(n).click();
+      const pop = page.locator(".term-pop");
+      await pop.waitFor();
+      assert.ok(apart(await box(pop), await box(page.locator(figure))), `${width}: definition ${n} covers its figure`);
+      await page.keyboard.press("Escape");
+      await pop.waitFor({ state: "detached" });
+    }
+    await total.click();
+    const assets = page.getByRole("complementary", { name: "总资产明细", exact: true });
+    await assets.waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 0, `${width}: no dialog`);
+    assert.equal(await inspector.evaluate((el) => el.classList.contains("sheet") ? "sheet" : "dock"), mode, `${width}`);
+    assert.ok(apart(await box(inspector), await box(total.locator(".v"))), `${width}: the total stays in view`);
+    await page.waitForFunction(() => document.activeElement?.matches("aside.insp h2"));
+    if (mode === "dock") assert.ok(await page.locator(".pane").evaluate((p) => p.getBoundingClientRect().width >= 960));
+    await page.keyboard.press("Escape");
+    await assets.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.matches(".overview-total"));
+  }
+  // The FX detail fits its five columns in the narrowest inspector.
+  await resizeContent(app, page, 1024, 650);
+  const fx = page.locator(".daily-period .overview-fx");
+  await fx.getByRole("button", { name: /分账户明细/ }).click();
+  const fxDetail = page.getByRole("complementary", { name: "美元资产", exact: true });
+  await fxDetail.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();
+  assert.ok(await fxDetail.locator(".fx-table").evaluate((t) => t.scrollWidth <= t.clientWidth + 1));
   await page.keyboard.press("Escape");
-  await panel.waitFor({ state: "detached" });
+  await fxDetail.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.closest(".overview-fx") && document.activeElement.tagName === "BUTTON");
+  await resizeContent(app, page, 1366, 768);
 }
 
 async function verifyLayoutChoice(app, page) {
@@ -359,6 +413,7 @@ async function verifyLayoutChoice(app, page) {
   await verifyDailyCopy(page);
   await verifyDailyHierarchy(app, page);
   await verifyDailyConsistency(app, page);
+  await verifyDetailPlacement(app, page);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
   // One line: the known part, then (after a " · ") the holding that stops the total and why.

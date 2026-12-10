@@ -825,6 +825,28 @@ tr.sel {
 .insp > header .btn {
   margin-left: auto;
   flex: none;
+  width: 32px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+.insp > header h2:focus {
+  outline-offset: 4px;
+}
+/* Too narrow to dock without squeezing the page: the same inspector slides over the right of the page
+   and leaves the rest readable, with no dimming. The page keeps scrolling and stays usable beside it. */
+.insp.sheet {
+  position: fixed;
+  inset-block: 0;
+  right: 0;
+  z-index: 25;
+  animation: sheet-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes sheet-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
 }
 dialog {
   width: min(640px, 92vw);

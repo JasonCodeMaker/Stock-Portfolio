@@ -95,7 +95,7 @@ export function FxCard({ fx, span, open, info }) {
 export function FxPanel({ fx, periodGain, close }) {
   const { t, sourceLabel } = useI18n();
   return (
-    <Detail title={t("fx.cardTitle")} onClose={close} wide>
+    <Detail title={t("fx.cardTitle")} onClose={close}>
       <section className="fx-panel">
         <div className="row">
           <b>{rateText(fx.quote, t)}</b>

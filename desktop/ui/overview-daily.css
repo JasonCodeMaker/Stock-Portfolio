@@ -214,7 +214,7 @@
   position: absolute; top: calc(var(--band-block) - 3px); inset-inline-end: calc(var(--band-inline) - 4px);
   margin: 0; color: var(--hero-text); opacity: .84;
 }
-.daily-balance-summary .hero-term:is(:hover, :focus-visible) { color: var(--hero-text); opacity: 1; }
+.daily-balance-summary .hero-term:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--hero-text); opacity: 1; }
 .daily-balance-summary .hero-term:focus-visible { outline-color: var(--hero-text); }
 /* The breakdown's FX row links to the FX card; it keeps the row's label size and height, with a 26px target. */
 .daily-period-details .breakdown-fx-link { min-height: 26px; margin-block: -2px; font-size: inherit; }

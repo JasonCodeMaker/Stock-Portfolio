@@ -12,7 +12,7 @@ import { valuationLag } from "../marketDays.js";
 import { useI18n } from "./i18n.jsx";
 import { Icon } from "./icons";
 import { ClassicOverviewLayout, DailyOverviewLayout } from "./OverviewLayouts";
-import { Labelled, TermDetail, TermInfo } from "./Terms";
+import { Labelled, TermInfo } from "./Terms";
 import { assetMix, closeAttribution, ImpactBar, OtherCloseMoves } from "./DailyOverviewDetails";
 import "./overview.css";
 import "./overview-daily.css";
@@ -252,14 +252,8 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const partial = daily && incomplete;
   const valueLabel = partial ? t("overview.daily.pricedSubtotal")
     : market ? t("overview.currentValuation") : t("overview.totalAssets");
-  const openTerms = (terms, trigger) => {
-    lastHolding.current = null;
-    lastTrigger.current = trigger;
-    setDetail({ kind: "terms", terms });
-  };
   // Daily labels each figure with a way to its definition; classic is left as it was.
-  const info = (terms, label, className) => daily &&
-    <TermInfo label={label} className={className} onOpen={(trigger) => openTerms(terms, trigger)} />;
+  const info = (terms, label, className) => daily && <TermInfo label={label} className={className} terms={terms} />;
   const valueTerm = partial ? "pricedSubtotal" : market ? "currentValuation" : "totalAssets";
   const heroTerms = partial ? ["pricedSubtotal", "totalAssets"]
     : [valueTerm, market ? "recentCloseChange" : "closeChange"];
@@ -318,8 +312,8 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   };
   const holdingKeys = useRowKeys(top.map((s) => s.key), group?.key, security ? (key) => openHolding(key) : undefined);
   const closeDetail = () => {
-    // A definition or the FX detail returns focus to the control it was opened from.
-    if (detail?.kind === "terms" || detail?.kind === "fx") requestAnimationFrame(() => lastTrigger.current?.isConnected && lastTrigger.current.focus({ preventScroll: true }));
+    // The FX detail returns focus to the control it was opened from.
+    if (detail?.kind === "fx") requestAnimationFrame(() => lastTrigger.current?.isConnected && lastTrigger.current.focus({ preventScroll: true }));
     setDetail(null);
   };
 
@@ -455,7 +449,6 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
         : <ClassicOverviewLayout wide={aspect === "21:9"} panels={panels} />}
       {detail?.kind === "assets" && <AssetDetails d={d} onClose={closeDetail} />}
       {detail?.kind === "fx" && <FxPanel fx={d.fx} periodGain={periodFx} close={closeDetail} />}
-      {detail?.kind === "terms" && <TermDetail terms={detail.terms} onClose={closeDetail} />}
       {security && <SecurityDetail d={d} security={security} onClose={closeDetail} openRepair={setRepair} />}
       {repair && (
         <HoldingEditor d={d} run={run} action={repair.action} row={repair.row} close={(saved) => {

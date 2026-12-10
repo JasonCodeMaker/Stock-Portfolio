@@ -139,13 +139,36 @@ delete env.ELECTRON_RUN_AS_NODE;
     await p.getByRole("complementary").waitFor({ state: "detached" });
     await cols(2);
 
-    // Regular and compact tiers: the same detail opens in a dialog; Esc closes it.
-    await resize(1280, 720);
-    await p.getByRole("button", { name: "AAPL", exact: true }).first().click();
-    await p.getByRole("dialog", { name: /AAPL/ }).waitFor();
-    assert.equal((await shell()).inspector, false);
-    await p.keyboard.press("Escape");
-    await p.getByRole("dialog").waitFor({ state: "detached" });
+    // 16:9: the same read-only detail never opens as a dialog (DESIGN Inspector-or-Dialog). It docks beside the
+    // page while the page keeps the work area of the smallest window (1920x1080 renders 1600 CSS px); narrower,
+    // it is a sheet over the right of the page, which keeps its width. Esc closes either one.
+    const placement = () => p.evaluate(async () => {
+      const insp = document.querySelector("aside.insp"), pane = document.querySelector(".pane").getBoundingClientRect();
+      await Promise.all(insp.getAnimations().map((a) => a.finished));
+      const box = insp.getBoundingClientRect();
+      return { sheet: insp.classList.contains("sheet"), position: getComputedStyle(insp).position, right: Math.round(innerWidth - box.right),
+        page: Math.round(pane.width), beside: box.left >= pane.right - 1 };
+    });
+    for (const [w, h, sheet] of [[1024, 650, true], [1280, 720, true], [1366, 768, true], [1920, 1080, false]]) {
+      await resize(w, h);
+      const before = await p.evaluate(() => Math.round(document.querySelector(".pane").getBoundingClientRect().width));
+      await p.getByRole("button", { name: "AAPL", exact: true }).first().click();
+      await p.getByRole("complementary", { name: /AAPL/ }).waitFor();
+      assert.equal(await p.getByRole("dialog").count(), 0, `${w}: no dialog`);
+      const at = await placement();
+      assert.equal(at.sheet, sheet, `${w}: ${JSON.stringify(at)}`);
+      assert.equal(at.right, 0, `${w}: the inspector meets the right edge`);
+      if (sheet) {
+        assert.equal(at.position, "fixed");
+        assert.equal(at.page, before, `${w}: the sheet leaves the page width alone`);
+      } else {
+        assert.ok(at.beside && at.page >= 960, `${w}: docked beside a page of ${at.page}`);
+      }
+      // A row selection keeps focus in the table, so ↑↓ keep working.
+      assert.equal(await p.evaluate(() => Boolean(document.activeElement.closest("aside.insp"))), false);
+      await p.keyboard.press("Escape");
+      await p.getByRole("complementary").waitFor({ state: "detached" });
+    }
 
     // Colours follow the system theme (spec §1.1).
     const colours = () =>

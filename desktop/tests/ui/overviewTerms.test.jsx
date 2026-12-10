@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 globalThis.window ??= {}; // common.jsx reads the preload bridge on import
 const require = createRequire(import.meta.url);
-const { Labelled, TermInfo, termIds } = await import("../../ui/Terms.jsx");
+const { Labelled, TermInfo, placeBeside, termIds } = await import("../../ui/Terms.jsx");
 const { FxCard } = await import("../../ui/MarketQuotes.jsx");
 const { axisAmount } = await import("../../ui/Overview.jsx");
 
@@ -29,15 +29,47 @@ describe("definitions behind the daily overview figures", () => {
   });
 
   it("names the figure it explains, so the icon has an accessible name", () => {
-    const html = renderToStaticMarkup(<TermInfo label="今年以来时间加权收益率" onOpen={noop} />);
+    const html = renderToStaticMarkup(<TermInfo label="今年以来时间加权收益率" terms={["twr"]} />);
     expect(html).toContain('aria-label="今年以来时间加权收益率：查看定义和算法"');
     expect(html).toContain('type="button"');
+    expect(html).toContain('aria-expanded="false"');
   });
 
   it("keeps the icon on the line of the label's last character", () => {
     const html = renderToStaticMarkup(<Labelled label="时间加权收益率" info={<i>i</i>} />);
     expect(html).toBe('时间加权收益<span class="term-nowrap">率<i>i</i></span>');
     expect(renderToStaticMarkup(<Labelled label="持仓盈亏" info={false} />)).toBe("持仓盈亏");
+  });
+});
+
+describe("definition popover placement", () => {
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const viewport = { width: 1366, height: 768 };
+  const box = { width: 340, height: 280 };
+  const overlaps = (spot, figure) => spot.left < figure.right && figure.left < spot.left + box.width &&
+    spot.top < figure.bottom && figure.top < spot.top + box.height;
+
+  it("opens under the figure, starting at its icon, when there is room", () => {
+    const figure = rect(800, 160, 240, 80), icon = rect(920, 168, 22, 22);
+    const spot = placeBeside(box, icon, figure, viewport);
+    expect(spot).toEqual({ left: 920, top: 248, covers: false });
+  });
+
+  it("goes above or beside the figure when the space below runs out, never over it", () => {
+    const low = rect(300, 600, 240, 80), lowIcon = rect(420, 608, 22, 22);
+    const above = placeBeside(box, lowIcon, low, viewport);
+    expect(above.top + box.height).toBeLessThanOrEqual(low.top);
+    expect(overlaps(above, low)).toBe(false);
+    const tall = rect(120, 90, 500, 640), tallIcon = rect(590, 100, 22, 22);
+    const beside = placeBeside(box, tallIcon, tall, viewport);
+    expect(beside).toEqual({ left: 628, top: 100, covers: false });
+  });
+
+  it("stays inside the window and says when nothing fits beside the figure", () => {
+    const huge = rect(8, 8, 1350, 750), icon = rect(1340, 20, 22, 22);
+    const spot = placeBeside(box, icon, huge, viewport);
+    expect(spot.covers).toBe(true);
+    expect(spot.left + box.width).toBeLessThanOrEqual(viewport.width - 8);
   });
 });
 

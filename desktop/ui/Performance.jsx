@@ -968,7 +968,7 @@ export function Performance({ d, mode, run, reload, filters, onFilters, onPage }
             </div>
           </div>
           {inScope && detail?.kind === "daily" && (docked || !detail.date) && (
-            <Detail wide title={detail.date ? t("review.dayDetailTitle", { date: detail.date }) : t("review.dailyDataTitle")} onClose={() => setDetail(null)}>
+            <Detail title={detail.date ? t("review.dayDetailTitle", { date: detail.date }) : t("review.dailyDataTitle")} onClose={() => setDetail(null)}>
               <DailyTable review={review} benchmark={benchmark} selected={detail.date} select={selectDaily} docked={docked} />
             </Detail>
           )}
@@ -978,12 +978,12 @@ export function Performance({ d, mode, run, reload, filters, onFilters, onPage }
             </Detail>
           )}
           {inScope && !docked && detail?.date && (
-            <Detail wide title={t("review.dayDetailTitle", { date: detail.date })} onClose={() => setDetail(null)}>
+            <Detail title={t("review.dayDetailTitle", { date: detail.date })} onClose={() => setDetail(null)}>
               <DayDetail review={review} date={detail.date} select={openDay} />
             </Detail>
           )}
           {inScope && detail?.kind === "source" && (
-            <Detail wide title={t("review.sourceDetailTitle", { label: detail.row.label })} onClose={() => setDetail(null)}>
+            <Detail title={t("review.sourceDetailTitle", { label: detail.row.label })} onClose={() => setDetail(null)}>
               <ContributionEvidence row={detail.row} accountName={accountName} onPage={onPage} />
             </Detail>
           )}

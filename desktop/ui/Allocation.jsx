@@ -204,7 +204,7 @@ function CompanySources({ company, holdings, weight, dayChange, day, onClose, on
   const rowKeys = useRowKeys(groups.filter(([, sources]) => holdings.has(sources[0].holdingId)).map(([key]) => key));
   const companyTitle = allocationLabel(company.label);
   return (
-    <Detail title={companyTitle + (company.ticker ? " · " + company.ticker : "")} onClose={onClose}>
+    <Detail title={companyTitle + (company.ticker ? " · " + company.ticker : "")} onClose={onClose} follow>
       <dl className="alloc-source-stats">
         <div>
           <dt>{t("alloc.companyShareAfterLook")}</dt>

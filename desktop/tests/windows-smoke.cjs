@@ -184,9 +184,11 @@ async function verifyHoldings(app, p) {
   await p.keyboard.press("Escape");
   await resize(app, p, 1280, 720);
   await button(holding("IBKR", "AAPL"), "AAPL").click();
-  const popup = p.getByRole("dialog", { name: "AAPL", exact: true });
+  // No room to dock at 1280x720: the same detail is a sheet over the page, never a dialog.
+  const popup = p.locator("aside.insp.sheet").and(p.getByRole("complementary", { name: "AAPL", exact: true }));
   await popup.waitFor();
-  assert.equal(await dock.count(), 0);
+  assert.equal(await p.locator(".holdings-inspector").count(), 0, "the 21:9 slot beside the table is gone");
+  assert.equal(await p.getByRole("dialog").count(), 0);
   await button(popup, "关闭").click();
 }
 
@@ -275,7 +277,7 @@ async function verifyHoldingCost(app, p) {
   const before = await scroll();
   assert.ok(before > 0, "The filtered table has scrolled to MOCK");
   await ticker.click();
-  await button(p.getByRole("dialog", { name: "MOCK", exact: true }), "补成本").click();
+  await button(p.getByRole("complementary", { name: "MOCK", exact: true }), "补成本").click();
   const form = p.getByRole("dialog", { name: "补成本 · MOCK", exact: true });
   assert.equal(await form.getByLabel("成本凭据日期").inputValue(), "2025-12-31");
   await form.getByLabel(/总成本（/).fill("600");
@@ -300,7 +302,7 @@ async function verifyHoldingLink(p) {
   await stocks.getByText(/^看这 \d+ 只个股$/).click();
   await button(stocks, "AAPL").click();
   await title(p, "持仓").waitFor();
-  await p.getByRole("dialog", { name: "AAPL", exact: true }).waitFor();
+  await p.getByRole("complementary", { name: "AAPL", exact: true }).waitFor();
   assert.equal(await button(p, "账户范围 · IBKR").count(), 1);
   assert.equal(await p.getByLabel("估值日").inputValue(), "2025-12-31");
 }
@@ -340,8 +342,8 @@ async function verifyNotes(p) {
   await p.getByLabel("期间起点").fill("2026-10-16");
   await p.getByLabel("期间终点").fill("2026-10-22");
   await button(p, "逐日数据").click();
-  await button(p.getByRole("dialog", { name: "逐日数据" }), "2026-10-16").click();
-  const day = p.getByRole("dialog", { name: "2026-10-16 · 当日明细" });
+  await button(p.getByRole("complementary", { name: "逐日数据" }), "2026-10-16").click();
+  const day = p.getByRole("complementary", { name: "2026-10-16 · 当日明细" });
   await button(day, "当日流水").click();
   await day.getByRole("row").filter({ hasText: "账户之间划转" }).waitFor();
   await button(day, "关闭").click();
