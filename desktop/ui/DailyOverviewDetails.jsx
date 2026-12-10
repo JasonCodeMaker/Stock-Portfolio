@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { aud, Delta, pct, shortDay, signedAud } from "./common";
 
 import { useI18n } from "./i18n";
@@ -119,8 +119,21 @@ function closeData(d) {
   return { change: d.currentMarket.recentCloseChange.total, securities: [...securities, ...cash] };
 }
 
+// Open unless the reader closed it; remembered across pages and restarts on this device.
+const driversKey = "stock-portfolio.close-drivers.v1";
+function savedDriversOpen() {
+  try { return localStorage.getItem(driversKey) !== "closed"; } catch { return true; }
+}
+
 export function CloseDrivers({ d }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(savedDriversOpen);
+  const toggle = (event) => {
+    const next = event.currentTarget.open;
+    if (next === open) return;
+    setOpen(next);
+    try { localStorage.setItem(driversKey, next ? "open" : "closed"); } catch {}
+  };
   const today = closeData(d);
   const closes = d.currentMarket && Array.from(new Map(d.byAccount.flatMap(a =>
     a.recentCloseChange.closes.map(c => [c.at, c]))).values());
@@ -129,7 +142,7 @@ export function CloseDrivers({ d }) {
   const peak = Math.abs(rows?.[0]?.change ?? 0);
   const losses = rows?.some(row => row.change < 0);
   const net = Number.isFinite(today?.change) ? signedAud(today.change, digits(today.change)) : t("overview.daily.unverified");
-  return <details className="daily-close-drivers">
+  return <details className="daily-close-drivers" open={open} onToggle={toggle}>
     <summary><span>{t("overview.daily.drivers")}</span><strong>{net}</strong></summary>
     {closes && <RecentCloseDates closes={closes}/>}
     {today?.previous && today?.date && <small>{today.previous} – {today.date}</small>}

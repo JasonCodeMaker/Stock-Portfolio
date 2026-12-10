@@ -123,7 +123,6 @@ function AssetDetails({ d, onClose }) {
 function TopHoldings({ top, total, unpriced, canStack, live, selected, openHolding, viewAll }) {
   const { t } = useI18n();
   const share = total > 0 ? top.reduce((sum, s) => sum + s.value, 0) / total : null;
-  const maxGain = Math.max(0, ...top.map((s) => Math.abs(s.cumulativeGain ?? 0)));
   // Name the holdings actually listed: "top 5" only when five are shown.
   const n = unpriced ? 0 : top.length;
   const title = n === 0 ? t("overview.topTitle") : n === 1 ? t("overview.top1Title") : t("overview.topNTitle", { n });
@@ -133,7 +132,6 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
         <button type="button" className="overview-all" onClick={viewAll}>{t("overview.viewAll")} <span aria-hidden="true">›</span></button>
       </div>
       {unpriced || !top.length ? <Empty>{unpriced ? t("overview.topUnpricedEmpty") : t("overview.topEmpty")}</Empty> : <>
-        <p className="cap holding-caption">{t("overview.holdingCaption")}</p>
         {canStack && share != null && share <= 1 + 1e-12 && <div className="concentration">
           <div className="split cap"><span>{n === 1 ? t("overview.top1Share") : t("overview.topNShare", { n })} <b>{pct(share)}</b></span>
             <span>{t("overview.restAndCashShare", { pct: pct(Math.max(0, 1 - share)) })}</span></div>
@@ -142,49 +140,37 @@ function TopHoldings({ top, total, unpriced, canStack, live, selected, openHoldi
               style={{ width: Math.max(0, s.value / total) * 100 + "%", "--holding-color": "var(--s" + (i + 1) + ")" }} />
           )}</div>
         </div>}
-        <table aria-label={t("overview.topTableAria", { title })} className="holding-list"><tbody>
-          {top.map((s, i) => {
-            const gain = s.cumulativeGain;
-            const half = maxGain && Math.abs(gain ?? 0) / maxGain * 50;
-            const pp = s.weightChangePp;
-            const points = pp == null ? null : signedPct(pp / 100).replace("%", "");
-            const badge = s.newPosition ? t("overview.newPosition") : points == null ? "—" : t("overview.weightChangeBadge", { value: points });
-            return (
+        {/* Each figure sits under a visible column label; weight changes and detail live in the inspector. */}
+        <table aria-label={t("overview.topTableAria", { title })} className="holding-list">
+          <thead><tr>
+            <th scope="col">{t("overview.col.holding")}</th>
+            <th scope="col">{t("overview.col.value")}</th>
+            <th scope="col">{live ? t("overview.recentCloseChange") : t("overview.closeChange")}</th>
+            <th scope="col" title={t("overview.cumulativeGainTitle")}>{t("overview.col.cumulativeGain")}</th>
+          </tr></thead>
+          <tbody>
+            {top.map((s, i) => (
               <tr key={s.key} data-row={s.key} className={selected === s.key ? "click sel" : "click"} onClick={() => openHolding(s.key)}>
-                <td className="holding-id">
-                  <i className="holding-dot" style={{ "--holding-color": "var(--s" + (i + 1) + ")" }} />
+                <td className="holding-id"><span className="holding-line">
+                  <span className="holding-dot" style={{ "--holding-color": "var(--s" + (i + 1) + ")" }} />
                   <button type="button" className="ticker">{s.ticker}</button>
                   <span className="holding-name cap" title={s.name}>{s.name}</span>
-                  <span className="cap">{pct(total > 0 ? s.value / total : null)}</span>
-                  <span className={"weight-badge " + (pp > 0.005 ? "up" : pp < -0.005 ? "down" : "")}
-                    title={t("overview.weightChangeTitle")}>
-                    {points == null || s.newPosition ? badge : <>
-                      <span aria-hidden="true">{badge}</span>
-                      <span className="visually-hidden">{t("overview.weightChangeAria", { value: points })}</span>
-                    </>}
-                  </span>
-                </td>
+                  <span className="holding-weight cap">{pct(total > 0 ? s.value / total : null)}</span>
+                </span></td>
                 <td className="holding-value">{aud(s.value, 2)}</td>
-                <td className="holding-result">
-                  <span><small className="cap">{t("overview.prevDayShort")}</small>
-                    <Delta amount={live ? s.recentCloseChange : s.today?.change} /></span>
-                  <span className="pnl-track" aria-hidden="true"><i style={{
-                    left: (gain < 0 ? 50 - half : 50) + "%", width: half + "%",
-                    "--movement-color": gain < 0 ? "var(--down)" : "var(--up)",
-                  }} /></span>
-                  <b title={t("overview.cumulativeGainTitle")}>
-                    {gain == null ? t("common.pending") : <Delta amount={gain} />}</b>
-                </td>
+                <td><Delta amount={live ? s.recentCloseChange : s.today?.change} /></td>
+                <td className="holding-gain">{s.cumulativeGain == null
+                  ? <span className="cap">{t("common.pending")}</span> : <Delta amount={s.cumulativeGain} />}</td>
               </tr>
-            );
-          })}
-        </tbody></table>
+            ))}
+          </tbody>
+        </table>
       </>}
     </section>
   );
 }
 
-function Accounts({ accounts, total, live }) {
+function Accounts({ accounts, total, live, date }) {
   const { t } = useI18n();
   const { aspect } = useShell();
   return (
@@ -203,7 +189,8 @@ function Accounts({ accounts, total, live }) {
           <article className="account-block" key={a.id} aria-label={a.name}>
             <div className="split">
               <div className="account-name"><b>{a.name}</b>{live ? <RecentCloseDates closes={change.closes} /> :
-                a.today?.date && <time className="close-badge">{a.today.date}</time>}</div>
+                // An account's close date is news only when it differs from the valuation date.
+                a.today?.date && a.today.date !== date && <time className="close-badge">{a.today.date}</time>}</div>
               <div className="account-balance"><b>{aud(value, 2)}</b><span className="cap">{pct(share)}</span></div>
             </div>
             <div className="account-share"><i style={{ width: Math.max(0, Math.min(1, share ?? 0)) * 100 + "%" }} /></div>
@@ -262,6 +249,12 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const periodFx = d.breakdown?.parts.fx;
   const items = d.breakdown?.items ?? breakdownKeys.map((key) => ({ key, label: t(`overview.breakdown.${key}`), value: null }));
   const maxPart = Math.max(1, ...items.map((item) => Math.abs(item.value)));
+  // The FX row is the page's one statement of the period FX gain; it leads to the FX card for exposure.
+  const showFx = () => {
+    const card = root.current?.querySelector(".overview-fx");
+    card?.scrollIntoView({ block: "nearest" });
+    card?.focus({ preventScroll: true });
+  };
   const breakdown = (
     <section className="card overview-breakdown" aria-label={t("overview.breakdownTitle")}>
       <div className="row"><span className="term-head"><h2>{t("overview.breakdownTitle")}</h2>
@@ -269,7 +262,8 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       <dl>
         {items.map(({ key, label, value }) => (
           <div key={key}>
-            <dt className="cap">{label}</dt>
+            <dt className="cap">{key === "fx" ? <button type="button" className="overview-all breakdown-fx-link" onClick={showFx}
+              aria-label={t("overview.breakdown.fxLink", { label })}>{label} <span aria-hidden="true">›</span></button> : label}</dt>
             <dd><Delta amount={value} currency={false} /></dd>
             <span aria-hidden="true" className="breakdown-track"><i style={{
               width: Math.abs(value ?? 0) / maxPart * 100 + "%",
@@ -334,7 +328,9 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     >
       <span className="k overview-total-label">
         <span>{valueLabel}</span>
-        {asOf && <time dateTime={asOf} id={dailyId + "-date"}>{daily ? t("overview.daily.asOf", { date: asOf }) : asOf}</time>}
+        {/* Daily: the header already shows the valuation date, so the hero states it to screen readers only. */}
+        {asOf && <time dateTime={asOf} id={dailyId + "-date"} className={daily ? "visually-hidden" : undefined}>
+          {daily ? t("overview.daily.asOf", { date: asOf }) : asOf}</time>}
       </span>
       <span className="v">{balance}</span>
       <span className="d" id={dailyId}>
@@ -387,11 +383,11 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
         openHolding={openHolding} viewAll={viewAllHoldings} />
     ),
     accounts: (
-      <Accounts accounts={d.byAccount} total={total} live={Boolean(market)} />
+      <Accounts accounts={d.byAccount} total={total} live={Boolean(market)} date={d.date} />
     ),
     fx: (
-      <FxCard fx={d.fx} span={span} periodGain={periodFx}
-        info={info(["currencyEffect", "fxTranslation"], t("fx.periodGain", { span }))}
+      <FxCard fx={d.fx} span={span}
+        info={info(["fxTranslation"], t("fx.recentMove"))}
         open={() => { lastHolding.current = null; setDetail({ kind: "fx" }); }} />
     ),
   };

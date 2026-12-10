@@ -53,26 +53,27 @@ export function quoteDetails(q, t = tMain, intlLocale = "zh-CN", sourceLabel = (
 }
 
 const rateText = (q, t) => (q ? t("fx.rateText", { price: fmt(q.price, 4) }) : t("fx.ratePending"));
-export function FxCard({ fx, periodGain, span, open, info }) {
+// The period FX gain is stated once, in the gain breakdown; this card leads with what is exposed to the rate.
+export function FxCard({ fx, span, open, info }) {
   const { t } = useI18n();
   return (
-    <section className="card overview-fx" aria-label={t("fx.cardTitle")}>
+    <section className="card overview-fx" aria-label={t("fx.cardTitle")} tabIndex={-1}>
       <div className="row"><h2>{t("fx.cardTitle")}</h2><span className="sp" />
         <button type="button" className="overview-all" onClick={open}>{t("fx.byAccountBtn")}</button>
       </div>
       <div className="fx-head">
-        <div><span className="cap"><Labelled label={t("fx.periodGain", { span })} info={info} /></span><strong><Delta amount={periodGain} /></strong></div>
+        <div><span className="cap">{fx.exposureShare == null ? t("fx.netUsd") : t("fx.netUsdShare", { pct: pct(fx.exposureShare) })}</span>
+          <strong>{fx.exposureUsd == null ? t("common.pending") : "US$ " + fmt(fx.exposureUsd, 2)}</strong>
+          <span className="cap">{fx.sensitivity == null ? t("fx.sensitivityPending")
+            : t("fx.sensitivity", { value: "±" + aud(fx.sensitivity, 0) })}</span></div>
         {/* The rate move is a quote change, not a return: name the pair and the period it covers. */}
         <div><span className="cap">{t("fx.periodRateChange", { span })}</span>
           <b><Delta rate={fx.periodRateChange} /></b>
           <small className="cap" title={fx.periodEnd?.day}>{rateText(fx.periodEnd, t)}</small></div>
       </div>
-      <div className="fx-boxes">
-        <div><span className="cap">{t("fx.recentMove")}</span><b><Delta amount={fx.impact} rate={fx.rateChange} /></b></div>
-        <div><span className="cap">{fx.exposureShare == null ? t("fx.netUsd") : t("fx.netUsdShare", { pct: pct(fx.exposureShare) })}</span>
-          <b>{fx.exposureUsd == null ? t("common.pending") : "US$ " + fmt(fx.exposureUsd, 2)}</b>
-          <span className="cap">{fx.sensitivity == null ? t("fx.sensitivityPending")
-            : t("fx.sensitivity", { value: "±" + aud(fx.sensitivity, 0) })}</span></div>
+      <div className="split fx-recent">
+        <span className="cap"><Labelled label={t("fx.recentMove")} info={info} /></span>
+        <b><Delta amount={fx.impact} rate={fx.rateChange} /></b>
       </div>
     </section>
   );

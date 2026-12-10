@@ -41,7 +41,8 @@
 .daily-assets .overview-total .overview-total-label { opacity: 1; }
 .daily-assets .overview-total :is(time, .cap) { opacity: .84; font-weight: 400; }
 .daily-assets .overview-total time { font-size: 12px; white-space: nowrap; }
-.daily-assets .overview-total .v { display: block; margin: 4px 0; color: var(--hero-text); }
+/* The hero answers the page: it holds the 30px key-figure size, above the page title and every other figure. */
+.daily-assets .overview-total .v { display: block; margin: 4px 0; color: var(--hero-text); font-size: 30px; line-height: 36px; }
 .daily-assets .overview-total .cap { margin-inline-start: 4px; }
 .daily-assets .overview-total:hover .v { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 /* A partial valuation is not the total: a lighter figure and an amber notice naming what is missing. */
@@ -84,13 +85,10 @@
 .daily-positions :is(.concentration-track i, .holding-dot) {
   background: color-mix(in srgb, var(--holding-color) 42%, var(--l3));
 }
-.daily-positions .holding-list .weight-badge { background: transparent; color: var(--l2); padding-inline: 0; }
-.daily-positions .holding-result .delta { color: var(--l2); }
-.daily-positions .holding-result > b { font-weight: 500; }
-.daily-positions .holding-result .up i { color: var(--up); }
-.daily-positions .holding-result .down i { color: var(--down); }
-.daily-positions .pnl-track { height: 5px; }
-.daily-positions .pnl-track i { background: color-mix(in srgb, var(--movement-color) 52%, var(--l3)); }
+/* Row changes stay quieter than the value; the arrow keeps the gain or loss colour. */
+.daily-positions .holding-list .delta { color: var(--l1); }
+.daily-positions .holding-list .up i { color: var(--up); }
+.daily-positions .holding-list .down i { color: var(--down); }
 
 .daily-positions .kpi .d { color: var(--l2); font-size: 12px; }
 /* A missing holdings gain is body text, quieter than real figures, naming the holdings to repair. */
@@ -130,10 +128,6 @@
 .daily-period-details .overview-breakdown dl { display: block; }
 .daily-period-details .overview-breakdown dl > div { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 4px 0; gap: 2px 8px; border: 0; }
 .daily-period-details .breakdown-track { grid-column: 1 / -1; margin: 0; }
-@container (min-width: 780px) {
-  .daily-positions .holding-list tr { grid-template-columns: minmax(0,1fr) max-content minmax(0,1fr); gap: 16px; }
-  .daily-positions .holding-result { grid-column: auto; }
-}
 @container (max-width: 670px) {
   .daily-balance-summary { grid-template-columns: minmax(0,1fr); }
   .daily-assets .overview-account-list { grid-template-columns: minmax(0,1fr); }
@@ -189,3 +183,5 @@
 }
 .daily-balance-summary .hero-term:is(:hover, :focus-visible) { color: var(--hero-text); opacity: 1; }
 .daily-balance-summary .hero-term:focus-visible { outline-color: var(--hero-text); }
+/* The breakdown's FX row links to the FX card; it keeps the row's label size. */
+.daily-period-details .breakdown-fx-link { min-height: 22px; font-size: inherit; }

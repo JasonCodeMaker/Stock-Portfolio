@@ -60,17 +60,67 @@ async function verifyEnglishLayout(app, page) {
   await page.reload();
 }
 
+// Daily hierarchy: the hero is the biggest figure, holding rows read under column labels with detail in
+// the inspector, close drivers stay as the reader left them, dates show once, and the FX gain shows once.
+async function verifyDailyHierarchy(app, page) {
+  const hero = page.locator(".daily-assets .overview-total .v");
+  for (const [width, height] of [[1024, 650], [1366, 768], [1920, 1080]]) {
+    await resizeContent(app, page, width, height);
+    const sizes = await page.evaluate(() => {
+      const size = (el) => parseFloat(getComputedStyle(el).fontSize);
+      const hero = document.querySelector(".daily-assets .overview-total .v");
+      return { hero: size(hero), title: size(document.querySelector(".head h1")),
+        others: Math.max(...[...document.querySelectorAll(".daily-groups .kpi .v, .daily-groups strong")].filter(el => el !== hero).map(size)) };
+    });
+    assert.ok(sizes.hero >= 30 && sizes.hero > sizes.title && sizes.hero > sizes.others, width + " " + JSON.stringify(sizes));
+  }
+  assert.ok(await hero.isVisible());
+
+  // Every row figure sits under a visible column label; no caption, badge or bar to decode.
+  const top = page.locator(".daily-positions .holding-list");
+  assert.deepEqual(await top.locator("thead th").allTextContents(), ["持仓", "市值", "收盘变动", "累计盈亏"]);
+  assert.equal(await page.locator(".daily-positions :is(.holding-caption, .weight-badge, .pnl-track, .holding-list em)").count(), 0);
+  assert.doesNotMatch(await page.locator(".daily-positions").innerText(), /\bpp\b|个百分点/);
+  assert.match((await top.locator("tbody tr").first().innerText()).replace(/\s+/g, " "),
+    /^IVV iShares Core S&P 500 ETF 36\.5% A\$46,500\.00 ▲ ?\+A\$150\.00 ▼ ?−A\$1,500\.00$/);
+  // The weight change moved to the inspector, labelled inline.
+  await top.getByRole("button", { name: "IVV", exact: true }).click();
+  const inspector = page.locator(':is(dialog[open], aside.insp)[aria-label="IVV"]');
+  assert.match(await inspector.innerText(), /占组合 36\.5% · 较上个交易日 [+−]?[\d.]+ 个百分点/);
+  await page.keyboard.press("Escape");
+  await inspector.waitFor({ state: "detached" });
+
+  // Close drivers are open by default and stay as the reader leaves them across pages.
+  const drivers = page.locator(".daily-close-drivers");
+  assert.equal(await drivers.getAttribute("open"), "");
+  await drivers.locator("summary").click();
+  assert.equal(await drivers.getAttribute("open"), null);
+  const nav = page.getByRole("navigation", { name: "页面" });
+  await nav.getByRole("button", { name: "持仓", exact: true }).click();
+  await nav.getByRole("button", { name: "总览", exact: true }).click();
+  assert.equal(await page.locator(".daily-close-drivers").getAttribute("open"), null);
+  await page.locator(".daily-close-drivers summary").click();
+  assert.equal(await page.locator(".daily-close-drivers").getAttribute("open"), "");
+
+  // The valuation date is in the header; account dates and the hero repeat it only when they differ.
+  assert.equal(await page.locator(".daily-assets .account-block .close-badge").count(), 0);
+  assert.ok(await page.locator(".daily-assets .overview-total-label time").evaluate((el) => el.getBoundingClientRect().width <= 1));
+  assert.match(await page.locator(".daily-assets .overview-total").getAttribute("aria-describedby"), /-date$/);
+
+  // The period FX gain is stated once, in the breakdown, whose FX row leads to the FX card.
+  const fx = page.locator(".daily-period .overview-fx");
+  assert.doesNotMatch(await fx.innerText(), /汇率盈亏/);
+  assert.match(await fx.innerText(), /^汇率影响[\s\S]*?美元资产净额/);
+  await page.getByRole("button", { name: "汇率，查看汇率影响" }).click();
+  await page.waitForFunction(() => document.activeElement?.classList.contains("overview-fx"));
+}
+
 // Daily copy names what it shows, and every figure's label leads to its definition.
 async function verifyDailyCopy(page) {
   // The heading counts the holdings listed; the sample has four.
   await page.getByRole("region", { name: "前 4 大持仓", exact: true }).getByText("前 4 合计").waitFor();
   const labels = page.locator(".daily-period .kpi .k");
   assert.equal(await labels.nth(1).innerText(), "今年以来时间加权收益率", "the TWR names its period");
-  // Weight changes read as 个百分点, visibly and to a screen reader; no "pp" in Chinese.
-  const badges = page.locator(".daily-positions .weight-badge");
-  assert.ok((await badges.locator("[aria-hidden=true]").allTextContents()).every((s) => /^[+−]?[\d.]+ 个百分点$/.test(s)));
-  assert.match(await badges.first().locator(".visually-hidden").textContent(), /^占比较上个交易日 [+−]?[\d.]+ 个百分点$/);
-  assert.doesNotMatch(await page.locator(".daily-positions").innerText(), /\bpp\b/);
   // The axis uses 万 and carries the unit once, on its top tick.
   const ticks = await page.locator(".overview-trend .ch-left-ticks text").allTextContents();
   assert.ok(ticks.every((tick) => /万$/.test(tick)) && ticks.filter((tick) => tick.includes("A$")).length === 1, ticks.join(" "));
@@ -84,7 +134,7 @@ async function verifyDailyCopy(page) {
   assert.deepEqual(await info.evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))), [
     "总资产：查看定义和算法", "持仓盈亏：查看定义和算法", "今年以来投资盈亏：查看定义和算法",
     "今年以来时间加权收益率：查看定义和算法", "今年以来净投入：查看定义和算法", "盈亏构成：查看定义和算法",
-    "今年以来汇率盈亏：查看定义和算法",
+    "最近收盘汇率变动：查看定义和算法",
   ]);
   // The icon is quieter than the figure it explains.
   const weights = await page.locator(".daily-period .kpi").nth(1).evaluate((kpi) => ({
@@ -173,9 +223,8 @@ async function verifyLayoutChoice(app, page) {
   assert.equal(await status.locator(".daily-ledger-account").count(), 2);
   assert.match(await status.innerText(), /IBKR\s+未对账[\s\S]*Webull Australia\s+有待核对项/);
   assert.equal(await page.locator(".daily-period .close-badge").count(), 0);
-  // Holding rows state amounts only; the period TWR is the page's one rate of return.
-  assert.equal(await page.locator(".daily-positions .holding-result em").count(), 0);
   await verifyDailyCopy(page);
+  await verifyDailyHierarchy(app, page);
   // A missing holdings gain names the holding, at body weight, and opens its inspector for repair.
   const gaps = page.locator(".daily-gain-gaps");
   assert.equal((await gaps.innerText()).replace(/\s+/g, " "), "持仓盈亏 1 项持仓缺成本：BHP › 3/4 项已知 +A$5,900.00");
@@ -251,11 +300,10 @@ async function verifyLayoutChoice(app, page) {
           fits: root.scrollWidth <= root.clientWidth && [...root.querySelectorAll(".card")].every((c) => c.scrollWidth <= c.clientWidth),
           rail: [...root.querySelectorAll(".overview-rail h2")].map((heading) => heading.textContent),
           singleScreen: root.closest(".pane").scrollHeight <= root.closest(".pane").clientHeight + 1,
-          centeredBars: root.querySelectorAll(".pnl-track").length === root.querySelectorAll("[data-row]").length,
           chartToBreakdown: root.querySelector(".overview-breakdown").getBoundingClientRect().top -
             root.querySelector(".overview-trend").getBoundingClientRect().bottom,
         }));
-        assert.ok(layout.fits && layout.centeredBars, theme + " " + w);
+        assert.ok(layout.fits, theme + " " + w);
         if (state.aspect === "21:9") {
           assert.deepEqual(layout.rail, ["账户", "盈亏构成", "汇率影响"]);
           assert.ok(layout.singleScreen, "the sample Overview fits on one ultrawide screen");
@@ -339,7 +387,7 @@ async function verifyLayoutChoice(app, page) {
     assert.match(await america.innerText(), /美股 11\/24 07:00.*\+A\$84\.80.*股价.*\+60\.00.*汇率.*\+24\.80/s);
     await verifyEnglishLayout(app, page);
     assert.match(await america.locator(".close-badge").getAttribute("title"), /布里斯班时间 · 按当前持仓和现金计算/);
-    assert.match(await fx.innerText(), /最近收盘汇率变动.*\+A\$24\.80.*\+1\.33%.*US\$ 1,240\.00.*组合约变动 ±A\$19/s);
+    assert.match(await fx.innerText(), /US\$ 1,240\.00.*组合约变动 ±A\$19.*最近收盘汇率变动.*\+A\$24\.80.*\+1\.33%/s);
     await fx.getByRole("button", { name: /分账户明细/ }).click();
     await page.getByRole("dialog", { name: "汇率影响" }).getByText(/上一笔日汇率 2026-11-20.*1\.5000/).waitFor();
     await page.getByRole("columnheader", { name: "期间汇率盈亏" }).waitFor();

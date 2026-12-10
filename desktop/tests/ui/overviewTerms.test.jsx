@@ -46,21 +46,20 @@ describe("FX card copy", () => {
     exposureShare: 0.633, exposureUsd: 53800, sensitivity: 807.004 };
 
   it("writes exposure and sensitivity out instead of 敞口 and ±1% 敏感度", () => {
-    const shown = text(<FxCard fx={fx} periodGain={0} span="今年以来" open={noop} />);
+    const shown = text(<FxCard fx={fx} span="今年以来" open={noop} />);
     expect(shown).toContain("美元资产净额（占组合 63.3%） US$ 53,800.00");
     expect(shown).toContain("美元兑澳元每变动 1%，组合约变动 ±A$807");
     expect(shown).not.toMatch(/敞口|敏感度/);
   });
 
   it("names the pair and period of the rate change", () => {
-    const shown = text(<FxCard fx={fx} periodGain={0} span="今年以来" open={noop} />);
+    const shown = text(<FxCard fx={fx} span="今年以来" open={noop} />);
     expect(shown).toContain("美元兑澳元今年以来变动 ▲ +1.20% 1 USD = 1.5000 AUD");
     expect(shown).not.toContain("（今年以来）");
   });
 
   it("says what is pending when the exposure cannot be valued", () => {
-    const shown = text(<FxCard fx={{ ...fx, exposureShare: null, exposureUsd: null, sensitivity: null }}
-      periodGain={null} span="今年以来" open={noop} />);
+    const shown = text(<FxCard fx={{ ...fx, exposureShare: null, exposureUsd: null, sensitivity: null }} span="今年以来" open={noop} />);
     expect(shown).toContain("美元资产净额 待补 美元兑澳元每变动 1% 的影响待补");
   });
 });
