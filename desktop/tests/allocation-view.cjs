@@ -136,7 +136,7 @@ async function verifyTailExplorer(app, p, chart) {
   assert.equal(await shared.locator(".alloc-tail-bar i").count(), 2);
   await resizeContent(app, p, 1280, 720);
   await button(shared, "SHARED000").press("Enter");
-  const sources = p.getByRole("dialog", { name: /SHARED000/ });
+  const sources = p.getByRole("complementary", { name: /SHARED000/ });
   await button(sources, "通过 IVV 持有").waitFor();
   await button(sources, "通过 SPMO 持有").waitFor();
   await p.keyboard.press("Escape");
@@ -234,7 +234,7 @@ async function verify() {
     await firstChart.locator(".rest b").getByText("其他", { exact: true }).waitFor();
     await apple.focus();
     await p.keyboard.press("Enter");
-    const source = p.getByRole("dialog", { name: /Apple/ });
+    const source = p.getByRole("complementary", { name: /Apple/ });
     await source.getByText("直接持有", { exact: true }).waitFor();
     await source.getByText("通过 IVV 持有", { exact: true }).waitFor();
     assert.match(await source.innerText(), /今日涨跌幅\s*▲\s*\+0\.16%/);
@@ -394,7 +394,7 @@ async function verify() {
     });
     assert.ok(connected);
     await smallLabel.press("Enter");
-    const smallSources = p.getByRole("dialog", { name: /SMALL/ });
+    const smallSources = p.getByRole("complementary", { name: /SMALL/ });
     await smallSources.waitFor();
     await p.keyboard.press("Escape");
     await smallSources.waitFor({ state: "detached" });

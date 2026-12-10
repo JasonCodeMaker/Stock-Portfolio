@@ -442,6 +442,7 @@
 .imp .ws-title h2 svg,
 .drawer-head h3 svg,
 .imp .history h2 svg {
+  flex: none;
   color: var(--accent);
 }
 .ws-title .cap {
@@ -508,6 +509,7 @@
   background: color-mix(in srgb, var(--surface2) 55%, var(--surface));
   border: 1px solid var(--sep);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }

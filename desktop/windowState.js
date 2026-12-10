@@ -4,7 +4,7 @@ import { REF_CANVAS } from "./adaptiveLayout.js";
 const defaultSize = REF_CANVAS["16:9"];
 
 export function minimumWindowSize(area) {
-  return { width: Math.min(920, area.width), height: Math.min(650, area.height) };
+  return { width: Math.min(1024, area.width), height: Math.min(640, area.height) };
 }
 
 function centred(area) {

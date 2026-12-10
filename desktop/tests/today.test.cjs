@@ -128,8 +128,8 @@ test("on a Sunday the daily change is Friday's, net of the matched transfer, and
   const row = (label) => today.securities.find((r) => r.label === label);
   near(row("XYZ").change, -100);
   near(row("ABC").change, 50);
-  near(row("USD 现金汇率变动").change, -102);
-  assert.equal(row("USD 现金汇率变动").kind, "account");
+  near(row("USD 现金汇率盈亏").change, -102);
+  assert.equal(row("USD 现金汇率盈亏").kind, "account");
   near(sum(today.securities.map((r) => r.change)), today.change);
 });
 

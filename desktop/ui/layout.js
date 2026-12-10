@@ -5,6 +5,16 @@ export function shellTier(width, height) {
   return { tier: width < 1320 ? "compact" : width < 1800 ? "regular" : "wide", short: height < 720 };
 }
 
+// Read-only detail opens in the inspector (DESIGN Inspector-or-Dialog). It docks beside the page whenever the
+// page keeps at least the work area of the smallest window (1024 minus the 64 px icon rail); narrower, it
+// slides over the page from the right as a sheet, so the figure it explains stays in view.
+export const PAGE_MIN_WIDTH = 960;
+const sidebarWidths = { compact: 64, regular: 198, wide: 212 };
+export const inspectorWidth = (width) => Math.round(Math.min(520, Math.max(380, width * 0.26)));
+export function inspectorMode(width, tier) {
+  return width - (sidebarWidths[tier] ?? sidebarWidths.regular) - inspectorWidth(width) >= PAGE_MIN_WIDTH ? "dock" : "sheet";
+}
+
 // Columns follow the content area width (the scrolling pane, side paddings included), so opening the
 // inspector or collapsing the sidebar changes them.
 export function gridColumns(contentWidth) {

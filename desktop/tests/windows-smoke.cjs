@@ -27,6 +27,7 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: typeof 
 const region = (scope, name) => scope.getByRole("region", { name, exact: true });
 const nav = (p) => p.getByRole("navigation", { name: "页面" });
 const preset = (p, name) => button(p.getByRole("group", { name: "期间" }), name);
+const { choosePeriod } = require("./fixtures/period.cjs");
 const title = (p, name) => p.getByRole("heading", { level: 1, name, exact: true });
 const welcome = (p) => button(p, /^打开示例账本/);
 const updateAll = (p) => button(p.locator(".imp-head"), "一键更新全部账户");
@@ -91,10 +92,10 @@ async function verifyNativeMinimum(app, p) {
     win.setSize(800, 500);
     return { minimum: win.getMinimumSize(), size: win.getSize(), content: win.getContentSize() };
   });
-  assert.deepEqual(minimum, [920, 650]);
+  assert.deepEqual(minimum, [1024, 640]);
   assert.deepEqual(size, minimum);
   await p.waitForFunction(([w, h]) =>
-    Math.abs(innerWidth - w / 0.70) <= 2 && Math.abs(innerHeight - h / 0.70) <= 2 &&
+    Math.abs(innerWidth - w) <= 2 && Math.abs(innerHeight - h) <= 2 &&
     document.documentElement.dataset.aspect === "16:9", content);
   const dimensions = (locator) => locator.boundingBox();
   assert.ok(Math.abs((await dimensions(nav(p))).width - 64) < 1);
@@ -129,12 +130,12 @@ async function verifyPeriods(p) {
   const overviewGains = () => gains(breakdown.locator("dd"));
   const overviewKpis = region(p, "关键数字");
   await overviewKpis.getByText("+1.09%", { exact: true }).waitFor();
-  assert.match(await overviewKpis.innerText(), /今年以来投资盈亏[^▲]*▲\s*\+1,079\.00[\s\S]*今年以来净投入\s*100\.00/);
+  assert.match(await overviewKpis.innerText(), /今年以来投资盈亏[^▲]*▲\s*\+A\$1,079\.00[\s\S]*今年以来净投入\s*A\$100\.00/);
   const yearGains = await overviewGains();
 
   await preset(p, "本月").click();
   await overviewKpis.getByText("+0.24%", { exact: true }).waitFor();
-  assert.match(await overviewKpis.innerText(), /本月投资盈亏[^▲]*▲\s*\+244\.00[\s\S]*本月净投入\s*0\.00/);
+  assert.match(await overviewKpis.innerText(), /本月投资盈亏[^▲]*▲\s*\+A\$244\.00[\s\S]*本月净投入\s*A\$0\.00/);
   await assets(p, "100,000.00").waitFor();
   assert.equal(await top.innerText(), annualHoldings);
   assert.notDeepEqual(await chart.locator("text").allTextContents(), ticks);
@@ -183,9 +184,11 @@ async function verifyHoldings(app, p) {
   await p.keyboard.press("Escape");
   await resize(app, p, 1280, 720);
   await button(holding("IBKR", "AAPL"), "AAPL").click();
-  const popup = p.getByRole("dialog", { name: "AAPL", exact: true });
+  // No room to dock at 1280x720: the same detail is a sheet over the page, never a dialog.
+  const popup = p.locator("aside.insp.sheet").and(p.getByRole("complementary", { name: "AAPL", exact: true }));
   await popup.waitFor();
-  assert.equal(await dock.count(), 0);
+  assert.equal(await p.locator(".holdings-inspector").count(), 0, "the 21:9 slot beside the table is gone");
+  assert.equal(await p.getByRole("dialog").count(), 0);
   await button(popup, "关闭").click();
 }
 
@@ -199,7 +202,7 @@ async function verifyAdaptiveDisplay(app, p, profile) {
   await resize(app, p, 2560, 1080);
   await openSample(p);
   assert.ok(await p.locator(".overview-main").getByRole("region", { name: "资产走势" }).isVisible());
-  assert.ok(await p.locator(".overview-rail").getByRole("region", { name: "汇率影响" }).isVisible());
+  assert.ok(await p.locator(".overview-rail").getByRole("region", { name: "美元资产" }).isVisible());
   assert.ok(await p.locator(".pane").evaluate((pane) => pane.scrollHeight <= pane.clientHeight + 1),
     "The sample Overview fits in a 21:9 viewport at the default comfort zoom");
   const trend = p.getByRole("img", { name: "总资产与净投入", exact: true });
@@ -274,7 +277,7 @@ async function verifyHoldingCost(app, p) {
   const before = await scroll();
   assert.ok(before > 0, "The filtered table has scrolled to MOCK");
   await ticker.click();
-  await button(p.getByRole("dialog", { name: "MOCK", exact: true }), "补成本").click();
+  await button(p.getByRole("complementary", { name: "MOCK", exact: true }), "补成本").click();
   const form = p.getByRole("dialog", { name: "补成本 · MOCK", exact: true });
   assert.equal(await form.getByLabel("成本凭据日期").inputValue(), "2025-12-31");
   await form.getByLabel(/总成本（/).fill("600");
@@ -299,7 +302,7 @@ async function verifyHoldingLink(p) {
   await stocks.getByText(/^看这 \d+ 只个股$/).click();
   await button(stocks, "AAPL").click();
   await title(p, "持仓").waitFor();
-  await p.getByRole("dialog", { name: "AAPL", exact: true }).waitFor();
+  await p.getByRole("complementary", { name: "AAPL", exact: true }).waitFor();
   assert.equal(await button(p, "账户范围 · IBKR").count(), 1);
   assert.equal(await p.getByLabel("估值日").inputValue(), "2025-12-31");
 }
@@ -325,7 +328,7 @@ async function verifyReconciliation(p) {
   await button(p, "完成对账并查看总览").click();
   await assets(p, "128,400.00").waitFor();
   await preset(p, "本月").click();
-  await region(p, "关键数字").getByText(/\+3,200\.00/).waitFor();
+  await region(p, "关键数字").getByText(/\+A\$3,200\.00/).waitFor();
 }
 
 async function verifyNotes(p) {
@@ -335,12 +338,12 @@ async function verifyNotes(p) {
   await scope.getByLabel("Webull Australia").uncheck();
   await button(scope, "应用").click();
   await p.getByRole("img", { name: "累计收益曲线", exact: true }).waitFor();
-  await preset(p, "自定义…").click();
+  await choosePeriod(p, "自定义…");
   await p.getByLabel("期间起点").fill("2026-10-16");
   await p.getByLabel("期间终点").fill("2026-10-22");
   await button(p, "逐日数据").click();
-  await button(p.getByRole("dialog", { name: "逐日数据" }), "2026-10-16").click();
-  const day = p.getByRole("dialog", { name: "2026-10-16 · 当日明细" });
+  await button(p.getByRole("complementary", { name: "逐日数据" }), "2026-10-16").click();
+  const day = p.getByRole("complementary", { name: "2026-10-16 · 当日明细" });
   await button(day, "当日流水").click();
   await day.getByRole("row").filter({ hasText: "账户之间划转" }).waitFor();
   await button(day, "关闭").click();

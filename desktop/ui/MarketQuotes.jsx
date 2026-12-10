@@ -1,6 +1,8 @@
 import React from "react";
-import { aud, Delta, fmt, Modal, pct, signedAud } from "./common";
+import { aud, Delta, directedPct, fmt, pct } from "./common";
 import { tMain, useI18n } from "./i18n.jsx";
+import { Detail } from "./Shell";
+import { Labelled } from "./Terms";
 
 const formatters = new Map();
 function brisbaneFormatter(intlLocale = "zh-CN") {
@@ -52,36 +54,52 @@ export function quoteDetails(q, t = tMain, intlLocale = "zh-CN", sourceLabel = (
 }
 
 const rateText = (q, t) => (q ? t("fx.rateText", { price: fmt(q.price, 4) }) : t("fx.ratePending"));
-export function FxCard({ fx, periodGain, span, open }) {
+// A rate move is a quote change, not a gain or loss: neutral ink with ▲▼, on a line of its own that
+// names the pair. Only the AUD amounts it causes take the gain and loss colours.
+function RateMove({ rate }) {
+  return <span className="rate-move">{rate == null ? "—" : directedPct(rate)}</span>;
+}
+// The period FX gain is stated once, in the gain breakdown; this card leads with what is exposed to the rate.
+export function FxCard({ fx, span, open, info }) {
   const { t } = useI18n();
   return (
-    <section className="card overview-fx" aria-label={t("fx.cardTitle")}>
+    <section className="card overview-fx" aria-label={t("fx.cardTitle")} tabIndex={-1}>
       <div className="row"><h2>{t("fx.cardTitle")}</h2><span className="sp" />
         <button type="button" className="overview-all" onClick={open}>{t("fx.byAccountBtn")}</button>
       </div>
       <div className="fx-head">
-        <div><span className="cap">{t("fx.periodGain", { span })}</span><strong><Delta amount={periodGain} /></strong></div>
-        <div><span className="cap" title={fx.periodEnd?.day}>{rateText(fx.periodEnd, t)}</span>
-          <b><Delta rate={fx.periodRateChange} /> <small className="cap">{t("common.openParen")}{span}{t("common.closeParen")}</small></b></div>
+        <div><span className="cap">{fx.exposureShare == null ? t("fx.netUsd") : t("fx.netUsdShare", { pct: pct(fx.exposureShare) })}</span>
+          <strong>{fx.exposureUsd == null ? t("common.pending") : "US$ " + fmt(fx.exposureUsd, 2)}</strong>
+          <span className="cap">{fx.sensitivity == null ? t("fx.sensitivityPending")
+            : t("fx.sensitivity", { value: "±" + aud(fx.sensitivity, 0) })}</span></div>
+        {/* The rate move is a quote change, not a return: name the pair and the period it covers. */}
+        <div><span className="cap">{t("fx.periodRateChange", { span })}</span>
+          <b><RateMove rate={fx.periodRateChange} /></b>
+          <small className="cap" title={fx.periodEnd?.day}>{rateText(fx.periodEnd, t)}</small></div>
       </div>
-      <div className="fx-boxes">
-        <div><span className="cap">{t("fx.recentMove")}</span><b><Delta amount={fx.impact} rate={fx.rateChange} /></b></div>
-        <div><span className="cap">{t("fx.netUsdExposure", { pct: pct(fx.exposureShare) })}</span>
-          <b>{fx.exposureUsd == null ? t("common.pending") : "US$ " + fmt(fx.exposureUsd, 2)}</b>
-          <span className="cap">{t("fx.sensitivity", { value: fx.sensitivity == null ? t("common.pending") : "±" + aud(fx.sensitivity, 2) })}</span></div>
+      <div className="fx-recent">
+        <div className="split">
+          <span className="cap"><Labelled label={t("fx.recentMove")} info={info} /></span>
+          <b><Delta amount={fx.impact} /></b>
+        </div>
+        <div className="split fx-rate-line">
+          <span className="cap">{t("fx.recentRate")}</span>
+          <RateMove rate={fx.rateChange} />
+        </div>
       </div>
     </section>
   );
 }
 
+// Read-only detail read against the page, so it opens where the asset detail does (DESIGN Inspector-or-Dialog).
 export function FxPanel({ fx, periodGain, close }) {
   const { t, sourceLabel } = useI18n();
   return (
-    <Modal title={t("fx.cardTitle")} close={close} wide>
+    <Detail title={t("fx.cardTitle")} onClose={close}>
       <section className="fx-panel">
         <div className="row">
           <b>{rateText(fx.quote, t)}</b>
-          <Delta rate={fx.rateChange} />
+          <RateMove rate={fx.rateChange} />
           {fx.quote && <span className="cap">{t("fx.dayRate", { day: fx.quote.day, source: sourceLabel(fx.quote.source) })}</span>}
         </div>
         <h3>{t("fx.accountTranslation")}</h3>
@@ -105,18 +123,18 @@ export function FxPanel({ fx, periodGain, close }) {
                   <th scope="row">{row.name}</th>
                   <td>{row.holdings == null ? t("common.pending") : "US$ " + fmt(row.holdings, 2)}</td>
                   <td>{row.cash == null ? t("common.pending") : "US$ " + fmt(row.cash, 2)}</td>
-                  <td>{signedAud(row.impact)}</td><td>{signedAud(row.periodGain)}</td>
+                  <td><Delta amount={row.impact} /></td><td><Delta amount={row.periodGain} /></td>
                 </tr>
               ))}
               {Math.abs(fx.periodDifference ?? 0) >= 0.005 && <tr>
                 <th scope="row" colSpan={4} title={t("fx.transitDiffTitle")}>{t("fx.transitDiff")}</th>
-                <td>{signedAud(fx.periodDifference)}</td>
+                <td><Delta amount={fx.periodDifference} /></td>
               </tr>}
             </tbody>
-            <tfoot><tr><th scope="row" colSpan={3}>{t("fx.selectedTotal")}</th><td>{signedAud(fx.impact)}</td><td>{signedAud(periodGain)}</td></tr></tfoot>
+            <tfoot><tr><th scope="row" colSpan={3}>{t("fx.selectedTotal")}</th><td><Delta amount={fx.impact} /></td><td><Delta amount={periodGain} /></td></tr></tfoot>
           </table>
         </div>
       </section>
-    </Modal>
+    </Detail>
   );
 }

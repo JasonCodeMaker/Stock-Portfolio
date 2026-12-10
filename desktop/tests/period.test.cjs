@@ -273,3 +273,28 @@ test("a matched transfer between selected accounts is internal; one account alon
     assert.deepEqual([d.flows, d.pnl], [flow, 0]);
   }
 });
+
+test("the overview states how far each account is reconciled and when its records last changed", async (t) => {
+  const { db } = book(t);
+  await seedDemo(db);
+  const ids = ["demo-ibkr", "demo-webull"];
+  const status = async (date = demoDay) =>
+    Object.fromEntries((await dashboard(db, { ids, date, period: "ytd" })).byAccount.map((a) =>
+      [a.id, [a.reconciledThrough, a.checkPending, a.checkCount, typeof a.recordsUpdated]]));
+  // The sample ledger has no statement; its Webull account carries an open check.
+  assert.deepEqual(await status(), { "demo-ibkr": [null, false, 0, "object"], "demo-webull": [null, true, 1, "object"] });
+
+  const webull = "demo-webull";
+  await batch(db, webull, "webull", parseWebullCsv(demoCsv), "sample.csv", true);
+  addManual(db, { account: webull, date: "2026-10-28", type: "DEPOSIT", currency: "AUD", amount: "1000", reference: "DEMO-PL-1028" });
+  const statement = { account: webull, date: demoDay, cash: { AUD: "7600" }, flowsReviewed: true };
+  statement.positions = [{ symbol: "A200", quantity: "200" }, { symbol: "BHP", quantity: "150" }];
+  compareStatement(db, statement, true);
+  assert.deepEqual((await status())[webull], [demoDay, false, 0, "string"]);
+  // A statement does not reach back before its own date.
+  assert.deepEqual((await status("2026-10-29"))[webull], [null, false, 0, "string"]);
+
+  // A later record change on or before the statement date reopens it.
+  addManual(db, { account: webull, date: "2026-10-29", type: "DEPOSIT", currency: "AUD", amount: "10", reference: "DEMO-PL-1029" });
+  assert.deepEqual((await status())[webull], [null, true, 1, "string"]);
+});

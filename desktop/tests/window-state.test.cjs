@@ -26,7 +26,8 @@ test("a later launch restores the last position, size and maximized state", () =
 
 test("the minimum and restored bounds fit a high-DPI display with a short work area", () => {
   const highDpi = display(0, 28, 960, 498);
-  assert.deepEqual(minimumWindowSize(highDpi.workArea), { width: 920, height: 498 });
+  assert.deepEqual(minimumWindowSize(display(0, 0, 1920, 1040).workArea), { width: 1024, height: 640 });
+  assert.deepEqual(minimumWindowSize(highDpi.workArea), { width: 960, height: 498 });
   assert.deepEqual(minimumWindowSize(display(0, 0, 640, 348).workArea), { width: 640, height: 348 });
   const saved = { bounds: { x: 120, y: 140, width: 1600, height: 900 }, maximized: false };
   assert.deepEqual(initialWindow(saved, [highDpi], highDpi), {
@@ -36,12 +37,12 @@ test("the minimum and restored bounds fit a high-DPI display with a short work a
 });
 
 test("restored bounds fit even when a change of display leaves only a strip of the window visible", () => {
-  const highDpi = display(0, 28, 960, 498);
-  const saved = { bounds: { x: 40, y: 515, width: 920, height: 490 }, maximized: false };
-  assert.deepEqual(initialWindow(saved, [highDpi], highDpi).bounds, { x: 40, y: 28, width: 920, height: 498 });
+  const highDpi = display(0, 28, 1100, 498);
+  const saved = { bounds: { x: 40, y: 515, width: 1024, height: 490 }, maximized: false };
+  assert.deepEqual(initialWindow(saved, [highDpi], highDpi).bounds, { x: 40, y: 28, width: 1024, height: 498 });
   const primary = display(0, 0, 1600, 900);
   const small = { bounds: { x: 700, y: 500, width: 700, height: 350 }, maximized: false };
-  assert.deepEqual(initialWindow(small, [primary], primary).bounds, { x: 680, y: 250, width: 920, height: 650 });
+  assert.deepEqual(initialWindow(small, [primary], primary).bounds, { x: 576, y: 260, width: 1024, height: 640 });
 });
 
 test("a malformed saved window state opens the default window", () => {

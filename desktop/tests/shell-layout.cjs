@@ -64,12 +64,19 @@ delete env.ELECTRON_RUN_AS_NODE;
     assert.equal(await nav.locator("hr").count(), 1);
     assert.equal(await p.getByRole("button", { name: "总览", exact: true }).getAttribute("aria-current"), "page");
 
-    // Tiers.
-    await resize(920, 650);
-    assert.deepEqual(await shell(), { tier: "compact", short: "0", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
+    // Tiers. Small windows keep the design size (zoom 1) and switch to the compact tier instead of shrinking.
+    await resize(1024, 650);
+    assert.deepEqual(await shell(), { tier: "compact", short: "1", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
     assert.ok(await p.locator(".side .demo").isVisible(), "示例 badge is visible in the icon bar");
+    assert.equal(await p.locator(".side .demo").evaluate((e) => getComputedStyle(e).fontSize), "11px");
+    assert.equal(await p.evaluate(() => innerWidth), 1024);
+    await resize(1280, 649);
+    assert.deepEqual(await shell(), { tier: "compact", short: "1", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
     await resize(1280, 720);
+    assert.deepEqual(await shell(), { tier: "compact", short: "0", side: 64, head: 52, title: "20px", cols: 1, inspector: false });
+    await resize(1366, 768);
     assert.deepEqual(await shell(), { tier: "regular", short: "0", side: 198, head: 76, title: "28px", cols: 1, inspector: false });
+    assert.equal(await p.evaluate(() => innerWidth), 1366);
     await resize(1440, 900);
     assert.deepEqual(await shell(), { tier: "regular", short: "0", side: 198, head: 76, title: "28px", cols: 1, inspector: false });
 
@@ -132,13 +139,36 @@ delete env.ELECTRON_RUN_AS_NODE;
     await p.getByRole("complementary").waitFor({ state: "detached" });
     await cols(2);
 
-    // Regular and compact tiers: the same detail opens in a dialog; Esc closes it.
-    await resize(1280, 720);
-    await p.getByRole("button", { name: "AAPL", exact: true }).first().click();
-    await p.getByRole("dialog", { name: /AAPL/ }).waitFor();
-    assert.equal((await shell()).inspector, false);
-    await p.keyboard.press("Escape");
-    await p.getByRole("dialog").waitFor({ state: "detached" });
+    // 16:9: the same read-only detail never opens as a dialog (DESIGN Inspector-or-Dialog). It docks beside the
+    // page while the page keeps the work area of the smallest window (1920x1080 renders 1600 CSS px); narrower,
+    // it is a sheet over the right of the page, which keeps its width. Esc closes either one.
+    const placement = () => p.evaluate(async () => {
+      const insp = document.querySelector("aside.insp"), pane = document.querySelector(".pane").getBoundingClientRect();
+      await Promise.all(insp.getAnimations().map((a) => a.finished));
+      const box = insp.getBoundingClientRect();
+      return { sheet: insp.classList.contains("sheet"), position: getComputedStyle(insp).position, right: Math.round(innerWidth - box.right),
+        page: Math.round(pane.width), beside: box.left >= pane.right - 1 };
+    });
+    for (const [w, h, sheet] of [[1024, 650, true], [1280, 720, true], [1366, 768, true], [1920, 1080, false]]) {
+      await resize(w, h);
+      const before = await p.evaluate(() => Math.round(document.querySelector(".pane").getBoundingClientRect().width));
+      await p.getByRole("button", { name: "AAPL", exact: true }).first().click();
+      await p.getByRole("complementary", { name: /AAPL/ }).waitFor();
+      assert.equal(await p.getByRole("dialog").count(), 0, `${w}: no dialog`);
+      const at = await placement();
+      assert.equal(at.sheet, sheet, `${w}: ${JSON.stringify(at)}`);
+      assert.equal(at.right, 0, `${w}: the inspector meets the right edge`);
+      if (sheet) {
+        assert.equal(at.position, "fixed");
+        assert.equal(at.page, before, `${w}: the sheet leaves the page width alone`);
+      } else {
+        assert.ok(at.beside && at.page >= 960, `${w}: docked beside a page of ${at.page}`);
+      }
+      // A row selection keeps focus in the table, so ↑↓ keep working.
+      assert.equal(await p.evaluate(() => Boolean(document.activeElement.closest("aside.insp"))), false);
+      await p.keyboard.press("Escape");
+      await p.getByRole("complementary").waitFor({ state: "detached" });
+    }
 
     // Colours follow the system theme (spec §1.1).
     const colours = () =>

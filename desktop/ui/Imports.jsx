@@ -9,7 +9,7 @@ import { HoldingEditor, PriceRangeHint, SecurityFields, listingLabel, marketName
 import { BrokerResult } from "./ImportPreview";
 import { CustomCsvImport } from "./CustomCsvImport";
 import { CustomManualEntry } from "./CustomManualEntry";
-import { Detail, useRowKeys } from "./Shell";
+import { useRowKeys } from "./Shell";
 import { quantityGaps } from "./importsLayout.js";
 import { accountBroker, accountConnection, accountTitle, brokerNames, lastBatches, syncTargets } from "./accountConnections.js";
 import { api, num, fmt, types, Empty, Modal } from "./common";
@@ -1405,7 +1405,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       </div>
 
       {amend && (
-        <Detail title={t("imports.amendModalTitle")} onClose={() => setAmend(null)}>
+        <Modal title={t("imports.amendModalTitle")} close={() => setAmend(null)}>
           <div className="imp">
             <div className="dl">
               <div>
@@ -1483,7 +1483,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
               </button>
             </div>
           </div>
-        </Detail>
+        </Modal>
       )}
 
       {deleteTarget && (
