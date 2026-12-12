@@ -8,6 +8,7 @@ import { lookupUsListing } from "./securityLookup.js";
 import { WEBULL_FUNDS_ID_PREFIX } from "./brokers/webullFunds";
 import {
   fetchWebullReport,
+  parseWebullCashActivities,
   fetchWebullPositions,
   fetchWebullAccountValue,
   checkWebullToken,
@@ -125,6 +126,33 @@ function cellNumber(value) {
     true,
   );
 }
+// A statement-backed alternative when the AU account provides orders but no cash feed.
+// Require the actual completed pair and its broker ID. Reuse the API's IDs and flow metadata.
+function webullFxCsv(header, rows) {
+  const fields = ["activityid", "date", "fromcurrency", "fromamount", "tocurrency", "toamount", "status"];
+  if (header.length !== fields.length || !fields.every(k => header.includes(k)))
+    throw Error(tMain("svc.fxCsvColumns"));
+  const activities = [], unknown = [];
+  rows.forEach((row, i) => {
+    if (!row.some(Boolean)) return;
+    const [id, rawDate, from, sold, to, bought, status] = fields.map(k => (row[header.indexOf(k)] || "").trim());
+    try {
+      if (!id) throw Error(tMain("svc.missingBrokerId"));
+      const positive = s => /^\d+(?:\.\d+)?$/.test(s) && D(s).gt(0) && D(s).eq(Number(s));
+      if (row.length !== fields.length || !/^completed$/i.test(status) || !positive(sold) || !positive(bought)
+          || currency(from) === currency(to) || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate))
+        throw Error(tMain("svc.fxCsvRow"));
+      const pair = parseWebullCashActivities([{ activity_id: id, date: day(rawDate), status,
+        activity_type: "CURRENCY_EXCHANGE", from_currency: from, from_amount: sold, to_currency: to, to_amount: bought }]);
+      if (pair.length !== 2) throw Error(tMain("svc.fxCsvRow"));
+      for (const leg of pair) activities.push({ ...leg, metadata: { ...leg.metadata, webullFxCsv: true } });
+    } catch (e) {
+      unknown.push({ line: i + 2, date: rawDate, reason: e.message });
+    }
+  });
+  return { activities, unknown, lastDate: activities.map(r => dayOf(r.date)).sort().at(-1), audit: { warnings: [] } };
+}
+
 export function parseWebullCsv(text) {
   const rows = parseCsvRows(text.replace(/^\uFEFF/, "")),
     header = rows.shift()?.map(cleanHeader) || [];
@@ -139,6 +167,8 @@ export function parseWebullCsv(text) {
         .find((i) => i >= 0) ?? -1
     );
   }
+  if (header.includes("fromamount") && header.includes("toamount") && !header.includes("symbol"))
+    return webullFxCsv(header, rows);
   const cols = {
     id: column("Trade ID", "Execution ID", "Order ID", "Order No", "Order Number"),
     symbol: column("Symbol", "Ticker", "Stock Code"),
@@ -546,13 +576,18 @@ function conversionKey(record) {
 
 function splitConflicts(db, acc, report, history) {
   const manualConversions = new Set();
+  const webullConversions = new Set();
   const exists = new Map(), storedById = new Map(), priorDeposits = new Map();
   for (const { data } of db.prepare("SELECT data FROM sp_events WHERE account=?").all(acc)) {
     const e = json(data, {});
     storedById.set(e.id, e);
     const id = recordIdentity(e);
     if (id && !e.metadata?.supersededBy && !history?.superseded.has(e.id)) exists.set(id, e);
-    if (e.metadata?.customRecord?.type === "FX_CONVERSION" && live(e)) manualConversions.add(conversionKey(e));
+    if (e.metadata?.fx && live(e)) {
+      const key = conversionKey(e);
+      if (key && (e.metadata.customRecord?.type === "FX_CONVERSION" || e.metadata.webullFxCsv)) manualConversions.add(key);
+      if (key && e.metadata.brokerSync?.broker === "webull") webullConversions.add(key);
+    }
     if (report.webullFundsStatus === "loaded" && live(e) && !e.metadata?.supersededBy &&
         e.activityType === "DEPOSIT" && !e.sourceRecordId?.startsWith(WEBULL_FUNDS_ID_PREFIX)) {
       const key = depositKey(e);
@@ -592,7 +627,8 @@ function splitConflicts(db, acc, report, history) {
       problems.push({ ...activityDetail(r), reason: tMain("svc.fxMissingLeg") });
       continue;
     }
-    if (!prior && r.metadata?.fx && manualConversions.has(conversionKey(r))) {
+    if (!prior && r.metadata?.fx && (manualConversions.has(conversionKey(r)) ||
+        (r.metadata.webullFxCsv && webullConversions.has(conversionKey(r))))) {
       problems.push({ ...activityDetail(r), reason: tMain("svc.fxDuplicate") });
       continue;
     }
@@ -984,7 +1020,9 @@ export function addManual(db, args) {
     } } });
     if (key) for (const { data } of db.prepare("SELECT data FROM sp_events WHERE account=? AND day=?").iterate(account, day(date))) {
       const existing = json(data, {});
-      if (live(existing) && existing.metadata?.brokerSync && conversionKey(existing) === key)
+      // An explicit reference distinguishes genuinely separate equal conversions.
+      // A second submission without a reference must not double-post a manual pair.
+      if (live(existing) && (existing.metadata?.brokerSync || !String(reference ?? "").trim()) && conversionKey(existing) === key)
         throw Error(tMain("svc.fxDuplicate"));
     }
     return addCustomManual(db, { account, date, type, currency, amount, toCurrency, toAmount, fee, reference, note });

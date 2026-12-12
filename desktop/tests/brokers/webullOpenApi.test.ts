@@ -186,7 +186,7 @@ function response(body: unknown, status = 200): NetworkResponse {
   return { status, headers: {}, body: JSON.stringify(body) };
 }
 
-function routedNetwork(routes: Array<[string, () => NetworkResponse]>): { network: WebullNetwork; urls: string[] } {
+function routedNetwork(routes: Array<[string, (url: string) => NetworkResponse]>): { network: WebullNetwork; urls: string[] } {
   const urls: string[] = [];
   return {
     urls,
@@ -195,7 +195,7 @@ function routedNetwork(routes: Array<[string, () => NetworkResponse]>): { networ
         urls.push(request.url);
         const route = routes.find(([fragment]) => request.url.includes(fragment));
         if (!route) throw new Error(`Unexpected Webull request: ${request.url}`);
-        return route[1]();
+        return route[1](request.url);
       },
     },
   };
@@ -444,6 +444,30 @@ describe("Webull cash activities", () => {
 });
 
 describe("Webull cash window", () => {
+  it("retrieves an FX pair on a short second page using Webull's pagination key", async () => {
+    const { network, urls } = routedNetwork([
+      ["/historical-orders/list", () => response({ data: [] })],
+      ["cash-activities/list", (url) => url.includes("pagination_key=")
+        ? response({ data: [{ activity_id: "converted", date: "2026-11-23", activity_type: "CURRENCY_EXCHANGE",
+          from_amount: "76", from_currency: "AUD", to_amount: "50.004", to_currency: "USD" }], pagination_key: "" })
+        : response({ data: [], pagination_key: "next/page+" })],
+    ]);
+    const report = await fetchWebullReport(network, CREDENTIALS);
+    expect(report.activities.map(r => [r.currency, r.amount])).toEqual([["AUD", 76], ["USD", 50.004]]);
+    const page = new URL(urls.find(u => u.includes("pagination_key="))!);
+    expect(page.searchParams.get("pagination_key")).toBe("next/page+");
+    expect(page.searchParams.has("last_activity_id")).toBe(false);
+    expect(page.searchParams.has("page_size")).toBe(false);
+  });
+
+  it("rejects an incomplete cash ledger when a cursor repeats", async () => {
+    const { network } = routedNetwork([
+      ["/historical-orders/list", () => response({ data: [] })],
+      ["cash-activities/list", () => response({ data: [], pagination_key: "repeat" })],
+    ]);
+    await expect(fetchWebullReport(network, CREDENTIALS)).rejects.toThrow(/pagination/i);
+  });
+
   it("retries with an epoch timestamp when Webull rejects the ISO start_time", async () => {
     const startTimes: string[] = [];
     const network: WebullNetwork = {

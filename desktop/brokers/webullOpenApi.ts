@@ -681,14 +681,16 @@ async function fetchWebullCashActivities(
 ): Promise<{ activities: BrokerActivity[]; available: boolean }> {
   const activities: BrokerActivity[] = [];
   let cursor = "";
+  let useKey = false;
+  const seen = new Set<string>();
   let format: CashWindowFormat = "iso";
   const requestPage = (): Promise<NetworkResponse> => {
     const query: Record<string, string> = {
       account_id: credentials.accountId,
       start_time: cashWindowStart(format),
-      page_size: "100",
     };
-    if (cursor) query.last_activity_id = cursor;
+    if (cursor) query[useKey ? "pagination_key" : "last_activity_id"] = cursor;
+    if (cursor && !useKey) query.page_size = "100";
     return requestWithLegacyFallback(network, credentials, {
       path: CASH_ACTIVITY_PATH,
       method: "GET",
@@ -705,15 +707,22 @@ async function fetchWebullCashActivities(
     }
     // Neither path exists for this market, so the account has no cash ledger to
     // read. That is a reportable gap, not a sync failure.
-    if (response.status === 404) return { activities: [], available: false };
+    if (page === 0 && response.status === 404) return { activities: [], available: false };
     requireSuccess(response, "cash activity request");
-    const rows = cashRowsFromResponse(parseJson(response));
+    const payload = parseJson(response);
+    const rows = cashRowsFromResponse(payload);
     activities.push(...rows.flatMap(cashActivityFromRow));
-    if (rows.length < 100) break;
+    // A short (or empty) page can still carry a continuation key. Older
+    // servers instead use the last activity ID on a full page.
+    const envelope = asObject(payload);
+    const nextKey = firstString(envelope?.pagination_key, envelope?.paginationKey);
+    if (!nextKey && (useKey || envelope?.pagination_key != null || envelope?.paginationKey != null || rows.length < 100)) break;
+    useKey = !!nextKey;
     const last = rows.at(-1);
-    const nextCursor = firstString(last?.activity_id, last?.activityId, last?.id);
-    if (!nextCursor || nextCursor === cursor) break;
-    cursor = nextCursor;
+    cursor = nextKey || firstString(last?.activity_id, last?.activityId, last?.id);
+    if (!cursor || seen.has(cursor) || page === 19)
+      throw new Error("Webull cash activity pagination was incomplete. Check the statement before importing.");
+    seen.add(cursor);
   }
   return { activities, available: true };
 }

@@ -68,6 +68,21 @@ describe("broker result card", () => {
     expect(render(ibkr)).not.toContain("换汇");
   });
 
+  it("warns on repeat sync when deposits loaded but Webull did not return its cash ledger", () => {
+    const html = render({ ...ibkr, broker: "webull", account: "demo-webull", rows: [],
+      audit: { cashLedgerAvailable: false }, webullFundsStatus: "loaded" });
+    expect(html).toContain("未取得完整现金流水");
+    expect(html).toContain("换汇");
+    expect(html).not.toContain("没有新变化");
+  });
+
+  it("preserves sub-cent FX amounts during confirmation", () => {
+    const html = render({ ...ibkr, broker: "webull", account: "demo-webull", rows: [
+      { status: "new", date: "2026-11-23", exchange: true, type: "TRANSFER_IN", currency: "USD", amount: 49.8765 },
+    ] });
+    expect(html).toContain("49.8765");
+  });
+
   it("says the broker records are being read while the preview loads", () => {
     expect(render({ broker: "ibkr", loading: true })).toContain("正在读取券商记录…");
   });

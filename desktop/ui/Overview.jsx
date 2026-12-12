@@ -1,4 +1,5 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
+import { CashNotice } from "./CashNotice";
 import { aud, Delta, Empty, fmt, pct, signedAud, signedPct } from "./common";
 import { Detail, useMainChartHeight, useRowKeys, useShell } from "./Shell";
 import { SecurityDetail, selectedSecurity } from "./Cockpit";
@@ -94,11 +95,12 @@ function AssetTrend({ points, view, onViewChange, daily }) {
   );
 }
 
-function AssetDetails({ d, onClose }) {
+function AssetDetails({ d, onClose, onPage }) {
   const { t } = useI18n();
   const { cash, total } = d.valuation;
   return (
     <Detail title={t("overview.assetDetailsTitle")} onClose={onClose}>
+      {d.byAccount.map(a => <CashNotice key={a.id} account={a} onReview={() => onPage("imports", { account: a.id })} />)}
       <div className="dl">
         <div><span className="cap">{t("overview.securitiesValue")}</span><b>{amount(d.securities)}</b></div>
         <div><span className="cap">{t("overview.cashValue")}</span><b>{amount(cash)}</b></div>
@@ -372,7 +374,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     holdings: (
       <TopHoldings top={top} total={d.portfolio.totalAud} live={Boolean(market)} selected={group?.key}
         unpriced={d.holdings.securities.some((s) => s.value == null)}
-        canStack={d.rows.every((r) => r.audValue != null && r.audValue >= 0)}
+        canStack={d.valuation.cash != null && d.valuation.cash >= 0 && d.rows.every((r) => r.audValue != null && (r.type === "cash" || r.audValue >= 0))}
         openHolding={openHolding} viewAll={viewAllHoldings} />
     ),
     accounts: (
@@ -397,7 +399,7 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
       {daily
         ? <DailyOverviewLayout d={d} wide={aspect === "21:9"} panels={panels} openAssets={openAssets} />
         : <ClassicOverviewLayout wide={aspect === "21:9"} panels={panels} />}
-      {detail?.kind === "assets" && <AssetDetails d={d} onClose={closeDetail} />}
+      {detail?.kind === "assets" && <AssetDetails d={d} onClose={closeDetail} onPage={onPage} />}
       {detail?.kind === "fx" && <FxPanel fx={d.fx} periodGain={periodFx} close={closeDetail} />}
       {security && <SecurityDetail d={d} security={security} onClose={closeDetail} openRepair={setRepair} />}
       {repair && (

@@ -37,6 +37,16 @@ function snapshot(etfKey: string, holdings: UnderlyingHolding[]): EtfHoldingsSna
 }
 
 describe("portfolio composition", () => {
+  it("conserves net assets with a cash debit outside the positive chart area", () => {
+    const holdings = [holding("abc", "ABC", "stock", 110), holding("aud", "AUD", "cash", 5),
+      holding("usd", "USD", "cash", -15, { localCurrency: "USD", quantity: -10 })];
+    const exposure = buildExposureModel({ holdings, totalAud: 100, snapshots: new Map() });
+    const { named, otherAud, cashDebitAud } = buildComposition(exposure, 100);
+    expect(named.map(row => row.weight)).toEqual([1.1]);
+    expect(named[0].totalAud + otherAud + cashDebitAud).toBe(100);
+    expect(exposure.valueConservationDelta).toBe(0);
+  });
+
   it("lists every company above 1% and combines smaller holdings across sectors and funds", () => {
     const large = Array.from({ length: 13 }, (_, index) => stock(`L${index}`, 0.075));
     const exposure = buildExposureModel({

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
+import { CashNotice } from "./CashNotice";
 import { canonicalIdentity } from "../allocation/domain/identifiers";
 import { api, aud, fmt, kind, num, signedPct, types, Delta } from "./common";
 import { HoldingEditor } from "./HoldingEditor";
@@ -569,6 +570,7 @@ function CashDetail({ account, onClose, dock }) {
     <Detail title={t("holdings.cashModalTitle", { account: account.name })} onClose={onClose} wide dock={dock}>
       <div className="holdings-detail">
         <p className="cap">{t("holdings.cashValueHeader", { value: aud(account.valuation.cash, 2) })}</p>
+        <CashNotice account={account} />
         {rows.length ? (
           <table>
             <thead>

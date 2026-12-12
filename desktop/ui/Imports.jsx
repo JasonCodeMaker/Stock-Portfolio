@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { HoldingEditor, PriceRangeHint, SecurityFields, listingLabel, marketNames } from "./HoldingEditor";
 import { BrokerResult } from "./ImportPreview";
+import { CashNotice } from "./CashNotice";
 import { CustomCsvImport } from "./CustomCsvImport";
 import { CustomManualEntry } from "./CustomManualEntry";
 import { Detail, useRowKeys } from "./Shell";
@@ -472,7 +473,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       source: webullSample ? t("imports.sampleStatementSource") : t("imports.brokerStatementSource"),
     };
   }
-  function openManual(sample = false, type = "DEPOSIT") {
+  function openManual(sample = false, type = "DEPOSIT", soldCurrency = "AUD") {
     setReturnTo(drawer === "reconcile" ? "reconcile" : null);
     setModal(null);
     setManualType(type);
@@ -487,7 +488,9 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
             reference: "WB-OCT-DEP-01",
             note: t("imports.sampleDepositNote"),
           }
-        : { ...blank, date: d.date, type },
+        : type === "FX_CONVERSION"
+          ? { ...blank, type, currency: soldCurrency, toCurrency: soldCurrency === "AUD" ? "USD" : "AUD", toAmount: "", fee: "" }
+          : { ...blank, date: d.date, type },
     );
     setDrawer("manual");
   }
@@ -1214,6 +1217,11 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
           </div>
         )}
       </div>
+      {d.byAccount.filter(a => sel === "all" || sel === a.id).map(a => (
+        <CashNotice key={a.id} account={a}
+          onReview={sel === "all" ? () => selectAccount(a.id) : null}
+          onRecordFx={selected && !drawer && account === a.id ? currency => openManual(false, "FX_CONVERSION", currency) : null} />
+      ))}
       <div className="action-tiles" role="group" aria-label={t("imports.actionsAria")}>
         {tiles}
       </div>

@@ -42,7 +42,8 @@ export function Bar({ value, max, color = "var(--s1)", title }) {
  */
 export function RankedBars({ rows, format }) {
   const sorted = [...rows].sort((a, b) => b.value - a.value),
-    max = Math.max(...sorted.map((r) => r.value), 1e-9);
+    max = Math.max(...sorted.map((r) => r.value), 1e-9),
+    debit = -(sorted.at(-1)?.value ?? 0);
   return (
     <div className="ch-rank">
       {sorted.map((r) => (
@@ -53,7 +54,8 @@ export function RankedBars({ rows, format }) {
           title={r.title}
         >
           <span className="ch-rank-name">{r.label}</span>
-          <Bar value={r.value} max={max} color={r.muted ? "var(--l3)" : "var(--s1)"} />
+          {debit > 0 ? <DivergingBar value={r.value} scale={[max, debit]} />
+            : <Bar value={r.value} max={max} color={r.muted ? "var(--l3)" : "var(--s1)"} />}
           <span className="ch-rank-value">{format(r.value)}</span>
         </div>
       ))}
@@ -65,14 +67,15 @@ export function RankedBars({ rows, format }) {
  * Inline bullet: actual bar, target tick and the allowed deviation band (target ± tolerance),
  * all in the same unit and drawn against `max`.
  */
-export function BulletBar({ actual, target, tolerance, max, title }) {
-  const from = Math.max(0, target - tolerance),
+export function BulletBar({ actual, target, tolerance, min = 0, max, title }) {
+  const from = Math.max(min, target - tolerance),
     to = Math.min(max, target + tolerance),
-    at = (v) => (v / max) * 100;
+    at = (v) => ((v - min) / (max - min)) * 100;
   return (
     <span className="ch-bullet" title={title}>
-      {target != null && <i className="ch-bullet-band" style={{ left: p(at(from)), width: p(at(to - from)) }} />}
-      {actual != null && <i className="ch-bullet-act" style={{ width: p(Math.max(0, Math.min(100, at(actual)))) }} />}
+      {target != null && <i className="ch-bullet-band" style={{ left: p(at(from)), width: p(at(to) - at(from)) }} />}
+      {actual != null && <i className="ch-bullet-act" style={{ left: p(at(Math.min(0, actual))), width: p(Math.abs(at(actual) - at(0))) }} />}
+      {min < 0 && <i className="ch-bullet-zero" style={{ left: p(at(0)) }} />}
       {target != null && <i className="ch-bullet-tick" style={{ left: p(at(target)) }} />}
     </span>
   );

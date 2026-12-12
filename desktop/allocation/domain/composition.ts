@@ -367,7 +367,8 @@ export function buildComposition(exposure: ExposureModel, totalAud: number | nul
     }
   }
   const { otherBuckets, mergedTail } = buildOtherBuckets(foldedRows, exposure.rows, totalAud);
-  return { named, otherAud, otherBuckets, mergedTail, companies, waiting };
+  // Area charts cannot represent a debit. Show it alongside the positive slices.
+  return { named, otherAud, otherBuckets, mergedTail, companies, waiting, cashDebitAud: Math.min(0, cashAud) };
 }
 
 /** Provider constituent names often arrive upper-case ("ALPHABET INC CLASS A"). */
