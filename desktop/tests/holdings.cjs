@@ -165,6 +165,21 @@ async function skipOnboarding(page) {
     await australianIvv.getByText("报价涨跌 · 2026-11-23", { exact: true }).waitFor();
     await australianIvv.getByText(/−A\$22\.00.*−0\.62%/).waitFor();
     await australianIvv.getByRole("row", { name: /收盘贡献.*2026-11-23.*−A\$22\.00/ }).waitFor();
+    await australianIvv.getByRole("button", { name: "关闭", exact: true }).click();
+
+    await page.evaluate(() => window.portfolio.manual({
+      account: "demo-webull", date: "2026-10-30", type: "BUY", symbol: "A200", mic: "XASX",
+      kind: "ETF", currency: "AUD", quantity: "2", price: "150", fee: "1", reference: "a200-buy",
+    }));
+    await resizeContent(app, page, 2560, 1080);
+    await webull.getByRole("button", { name: "A200", exact: true }).click();
+    const a200 = page.getByRole("complementary", { name: "A200", exact: true });
+    const buy = a200.getByRole("row", { name: /买入.*Webull Australia/ });
+    assert.ok(await buy.evaluate((row) => {
+      const labels = row.querySelectorAll("td small");
+      return labels.length === 2 && [...labels].every((label) =>
+        Math.abs(label.getBoundingClientRect().right - label.parentElement.getBoundingClientRect().right) < 1);
+    }), "The account and fee align with the activity type and amount in the wide holdings inspector");
 
     console.log("Overview and holdings security details, valuation-date links, quote currency, ASX quote change, keyboard navigation and cost repair verified.");
   } finally {
