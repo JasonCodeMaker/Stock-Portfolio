@@ -136,6 +136,7 @@
 
 .holdings-detail td small {
   max-width: 24cqw;
+  margin-inline-start: auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
