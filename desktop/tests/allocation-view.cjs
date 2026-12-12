@@ -178,6 +178,47 @@ async function verifyTailQuoteScope(app, p) {
   console.log("Tail navigation made zero requests; market refresh requested only held ETFs and standard benchmark/FX data.");
 }
 
+async function verifyCashReview(app, page, root, directory) {
+  const date = "2026-10-30";
+  await app.evaluate(({ app, safeStorage }, { root, directory, date }) => {
+    if (app.getPath("userData") !== directory) throw Error("Expected an isolated sample ledger");
+    const fromApp = process.getBuiltinModule("node:module").createRequire(root + "/package.json");
+    const { openDatabase, localKey } = fromApp("./bookStorage.cjs");
+    const { saveBrokerValue, savePrice } = fromApp("./out/ledger.cjs");
+    const { addManual } = fromApp("./out/services.cjs");
+    const db = openDatabase(directory + "/sample.sqlite", localKey(directory, safeStorage, false), { existing: true });
+    try {
+      const { id: account } = db.prepare("SELECT id FROM sp_accounts WHERE name=?").get("集中持仓");
+      addManual(db, { account, date, currency: "AUD", type: "DEPOSIT", amount: 20 });
+      addManual(db, { account, date, currency: "USD", type: "FEE", amount: 10 });
+      savePrice(db, "FX:USD/AUD", date, 1.5, "close");
+      saveBrokerValue(db, account, { date, base: "AUD", source: "Webull AU", cash: { AUD: 4, USD: 0.25 },
+        positions: [{ symbol: "LARGE", currency: "AUD", quantity: 989 }, { symbol: "SMALL", currency: "AUD", quantity: 11 }],
+        nav: 10004.375 });
+    } finally {
+      db.close();
+    }
+  }, { root, directory, date });
+  await page.getByLabel("估值日").fill(date);
+  const notice = page.locator(".cash-notice");
+  await notice.getByText(/USD -10/).waitFor();
+  await page.locator(".ch-tmap").waitFor();
+  await notice.getByRole("button", { name: "核对现金" }).click();
+  await notice.getByRole("button", { name: "按结单补记换汇" }).click();
+  const form = page.getByRole("form", { name: "补录账本流水" });
+  for (const [label, value] of [["日期", date], ["卖出金额", "16"], ["买入金额", "10.25"]]) {
+    const input = form.getByLabel(label, { exact: true });
+    assert.equal(await input.inputValue(), "");
+    await input.fill(value);
+  }
+  await form.getByRole("button", { name: "确认记入 集中持仓" }).click();
+  await notice.waitFor({ state: "detached" });
+  await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "配置分析" }).click();
+  await page.locator(".ch-tmap").waitFor();
+  assert.equal(await notice.count(), 0);
+  console.log("Negative cash, scoped reconciliation, blank FX amounts and balance recovery verified.");
+}
+
 async function verify() {
   const root = path.join(__dirname, "..");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "stack-portfolio-allocation-"));
@@ -399,6 +440,7 @@ async function verify() {
     await p.keyboard.press("Escape");
     await smallSources.waitFor({ state: "detached" });
     console.log("Allocation targets, company sources and chart label callouts verified in the app.");
+    await verifyCashReview(app, p, root, directory);
     await openTailTestBook(app, p);
     await verifyTailExplorer(app, p, chart);
     await verifyTailQuoteScope(app, p);

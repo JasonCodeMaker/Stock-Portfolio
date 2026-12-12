@@ -86,6 +86,7 @@
 .ch-rank-value{text-align:right;white-space:nowrap}
 .ch-bullet{position:relative;display:block;height:10px;border-radius:5px;background:var(--surface2);margin:9px 0 7px}
 .ch-bullet i{position:absolute;display:block}
+.ch-bullet-zero{top:0;bottom:0;width:1px;background:var(--l2)}
 .ch-bullet-band{top:0;bottom:0;background:color-mix(in srgb,var(--l3) 30%,transparent)}
 .ch-bullet-act{left:0;top:2px;bottom:2px;border-radius:3px;background:var(--s1)}
 .ch-bullet-tick{top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--l1)}

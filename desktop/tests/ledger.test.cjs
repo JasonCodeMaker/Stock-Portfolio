@@ -170,6 +170,13 @@ test("Webull AU corrects the original posting, resolves ANTD and values its USD 
   assert.deepEqual([h.type, h.costLocal, h.costAud, h.audValue, h.gainAud], ["etf", 6.8855, 11.0168, 12.8, 1.7832]);
   assert.equal(h.localCurrency, "USD");
   assert.equal((await dashboard(db, { date })).rows.find(r => r.localCurrency === "USD" && r.type === "cash").rawQuantity, "-6.8855");
+  const pending = await dashboard(db, { date });
+  assert.equal(pending.portfolio.totalAud, pending.valuation.total);
+  assert.ok(pending.portfolio.totalAud > 0);
+  assert.ok(pending.exposure.rows.find(r => r.ticker === "ANTD").portfolioWeight > 0);
+  assert.ok(pending.portfolio.instrumentAllocation.find(r => r.label === "USD cash").weight < 0);
+  assert.ok(Math.abs(pending.exposure.valueConservationDelta) < 1e-9);
+  assert.equal(pending.etfData.find(f => f.asset.symbol === "ANTD").status, "Missing");
   cashRows.push(
     { date, activity_id: "fund", activity_type: "DEPOSIT", amount: 31.2, currency: "AUD" },
     { date, activity_id: "fx", activity_type: "CURRENCY_EXCHANGE", from_currency: "AUD",
@@ -243,6 +250,69 @@ test("Webull CSV distinguishes two IVVs and refuses conflicting or missing marke
   assert.deepEqual(rows.map(r => [r.localCurrency, r.rawQuantity]).sort(), [["AUD", "2"], ["USD", "0.25"]]);
 });
 
+test("cash reconciliation compares each currency on the snapshot date and clears after the confirmed FX pair", async t => {
+  const { db } = fixture(t);
+  const { createAccount, savePrice, saveBrokerValue } = require("../out/ledger.cjs");
+  const account = createAccount(db, "Webull", "AUD"), other = createAccount(db, "Other", "AUD");
+  const date = "2026-11-23", next = "2026-11-24";
+  savePrice(db, "FX:USD/AUD", date, 1.5, "close");
+  addManual(db, { account, date, type: "DEPOSIT", currency: "AUD", amount: 200 });
+  addManual(db, { account, date, type: "BUY", currency: "USD", symbol: "XYZ", mic: "XNYS", quantity: 1, price: "49.875" });
+  addManual(db, { account: other, date, type: "DEPOSIT", currency: "USD", amount: 100 });
+  addManual(db, { account, date: next, type: "DEPOSIT", currency: "AUD", amount: 10 });
+  saveBrokerValue(db, account, { date, source: "Webull AU", base: "AUD", cash: { AUD: 124, USD: "0.13" },
+    positions: [{ symbol: "XYZ", currency: "USD", price: 50, quantity: 1 }], nav: 199.20 });
+  const selected = async (day) => (await dashboard(db, { date: day, ids: [account] })).byAccount[0];
+  const security = (await selected(date)).rows.find(r => r.ticker === "XYZ");
+  savePrice(db, security.assetId, date, 50, "close");
+  const differences = { date, source: "Webull AU", differences: [
+    { currency: "AUD", ledger: "200", broker: "124", delta: "-76" },
+    { currency: "USD", ledger: "-49.875", broker: "0.13", delta: "50.005" },
+  ] };
+  assert.deepEqual((await selected(date)).cashComparison, differences);
+  assert.deepEqual((await selected(next)).cashComparison, differences);
+  assert.equal((await selected("2026-11-22")).cashComparison, null);
+  const all = await dashboard(db, { ids: "all", current: true, now: Date.parse("2026-11-24T04:00Z") });
+  assert.equal(all.byAccount.find(a => a.id === other).cashComparison, null);
+  assert.deepEqual(all.byAccount.find(a => a.id === account).cashComparison, differences);
+  assert.equal(all.portfolio.totalAud, 360.1875);
+  // A reported balance rounded to cents need not match the internal amount exactly.
+  addManual(db, { account, date, type: "FX_CONVERSION", currency: "AUD", amount: 76, toCurrency: "USD", toAmount: "50.004" });
+  assert.equal((await selected(next)).cashComparison, null);
+});
+
+test("Webull FX statement CSV recovers a missing conversion once without recording a deposit", async t => {
+  const { db } = fixture(t);
+  const { createAccount, savePrice } = require("../out/ledger.cjs");
+  const date = "2026-11-23", account = createAccount(db, "Webull", "AUD");
+  savePrice(db, "FX:USD/AUD", date, "1.5", "close");
+  addManual(db, { account, date, type: "DEPOSIT", currency: "AUD", amount: 125 });
+  const header = "Activity ID,Date,From Currency,From Amount,To Currency,To Amount,Status";
+  const csv = (id, values = "AUD,75,USD,49.8765,Completed") =>
+    parseWebullCsv(header + "\n" + [id, date, values].join(","));
+  const save = (report, commit = true) => batch(db, account, "webull", report, "fx.csv", commit);
+  const view = () => dashboard(db, { ids: [account], date });
+  assert.equal((await save(csv("conversion1"), false)).added, 2);
+  assert.equal((await view()).valuation.cash, 125);
+  assert.equal((await save(csv("conversion1"))).imported, 2);
+  assert.equal((await save(csv("conversion1"))).imported, 0);
+  const d = await view();
+  assert.deepEqual([d.flows, d.valuation.cash], [125, 124.81475]);
+  assert.equal(d.fx.accounts[0].exchanges[0].usd, 49.8765);
+  assert.throws(() => addManual(db, { account, date, type: "FX_CONVERSION", currency: "AUD", amount: 75,
+    toCurrency: "USD", toAmount: "49.8765" }), /换汇/);
+  const later = csv("anotherID").activities.map(({ metadata, ...r }) => ({ ...r, metadata: { fx: metadata.fx } }));
+  const duplicate = await save({ activities: later });
+  assert.deepEqual([duplicate.imported, duplicate.unknown.length], [0, 2]);
+  for (const fields of ["USD,20,AUD,,Completed", "AUD,20,AUD,14,Completed", "AUD,20,USD,14,Pending",
+    "USD,20,AUD,-31,Completed", "AUD,0,USD,10,Completed", "AUD,10,US,12,Completed"]) {
+    const result = await save(csv("invalid", fields));
+    assert.deepEqual([result.imported, result.unknown.length], [0, 1]);
+  }
+  assert.equal((await save(csv("reverse", "USD,10,AUD,15,Completed"))).imported, 2);
+  assert.equal((await view()).flows, 125);
+});
+
 test("manual Webull settlement uses actual amounts and cannot inflate net contribution", async t => {
   const { db } = fixture(t);
   const { createAccount, savePrice } = require("../out/ledger.cjs");
@@ -252,6 +322,7 @@ test("manual Webull settlement uses actual amounts and cannot inflate net contri
   const fx = { account, date, type: "FX_CONVERSION", currency: "AUD", amount: "1000", toCurrency: "USD", toAmount: "650", reference: "fx1" };
   const id = addManual(db, fx);
   assert.throws(() => addManual(db, fx));
+  assert.throws(() => addManual(db, { ...fx, reference: "" }), /换汇/);
   assert.throws(() => addManual(db, { ...fx, reference: "fx2", toCurrency: "AUD" }));
   const get = () => db.prepare("SELECT data FROM sp_events WHERE id=?").get(id).data;
   const metadata = JSON.parse(get()).metadata;

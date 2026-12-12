@@ -3,6 +3,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BulletBar, DivergingBar, divergingScale, RankedBars, StackedBar } from "../../ui/charts/Bars.jsx";
 
+it("draws cash debits left of zero on the same scale as positive targets and allocations", () => {
+  const out = html(<BulletBar actual={-10} target={5} tolerance={5} min={-20} max={180} />);
+  expect(out).toContain('class="ch-bullet-zero" style="left:10%"');
+  expect(out).toContain('class="ch-bullet-act" style="left:5%;width:5%"');
+  expect(out).toContain('class="ch-bullet-band" style="left:10%;width:5%"');
+  const rows = [{ key: "stock", label: "Stock", value: 110 }, { key: "cash", label: "Cash", value: -10 }];
+  expect(html(<RankedBars rows={rows} format={String} />)).toContain('class="ch-diverge"');
+});
+
 const html = (el) => renderToStaticMarkup(el);
 const pct = (s, prop) => {
   const m = s.match(new RegExp(`${prop}:([-\\d.]+)%`));

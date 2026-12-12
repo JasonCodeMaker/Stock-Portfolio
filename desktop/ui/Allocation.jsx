@@ -7,6 +7,7 @@ import { Bar, BulletBar, RankedBars, StackedBar, Treemap, refinedTileColor } fro
 import { Detail, useRowKeys, useShell } from "./Shell";
 import { useI18n } from "./i18n.jsx";
 import "./allocation.css";
+import { CashNotice } from "./CashNotice";
 
 function FundData({ d, run, initialFund }) {
   const { t, allocationLabel } = useI18n();
@@ -583,13 +584,23 @@ function TailExplorer({
   );
 }
 
+function allocationUnavailable(d, t) {
+  const labels = (rows) => rows.map(r => r.ticker).join(t("common.comma"));
+  const shorts = d.rows.filter(r => r.status === "unsupported-position");
+  if (shorts.length) return t("alloc.empty.short", { positions: labels(shorts) });
+  const missing = d.rows.filter(r => r.audValue == null);
+  if (missing.length) return t("alloc.empty.missing", { positions: labels(missing) });
+  if (!d.rows.length) return t("alloc.empty.noAssets");
+  return t(d.portfolio.totalAud == null ? "alloc.empty.cantCompute" : "alloc.empty.nonPositive");
+}
+
 function CompanyChart({ d, weight, holdings, openFund, chosen, choose, height }) {
   const { t, allocationLabel } = useI18n();
   const [view, setView] = useState("tree"),
     [color, setColor] = useState("day"),
     [tailScope, setTailScope] = useState(null);
   const totalAud = d.portfolio.totalAud;
-  const { named, otherAud, otherBuckets, mergedTail, companies: topFive, waiting } = useMemo(
+  const { named, otherAud, otherBuckets, mergedTail, companies: topFive, waiting, cashDebitAud } = useMemo(
     () => buildComposition(d.exposure, totalAud),
     [d.exposure, totalAud],
   );
@@ -794,7 +805,7 @@ function CompanyChart({ d, weight, holdings, openFund, chosen, choose, height })
       </dl>
       <div>
         {!tiles.length ? (
-          <Empty>{d.exposure.rows.length ? t("alloc.empty.cantCompute") : t("alloc.empty.noAssets")}</Empty>
+          <Empty>{allocationUnavailable(d, t)}</Empty>
         ) : view === "tree" ? (
           <>
             {tailScope == null ? (
@@ -854,6 +865,9 @@ function CompanyChart({ d, weight, holdings, openFund, chosen, choose, height })
           </>
         )}
       </div>
+      {cashDebitAud < 0 && totalAud > 0 && (
+        <p className="cap">{t("alloc.netDebit", { amount: aud(cashDebitAud, 2), share: pct(weight(cashDebitAud)) })}</p>
+      )}
       {!!waiting.length && (
         <div className="alloc-funds">
           <b>{t("alloc.waitingFunds")}</b>
@@ -950,12 +964,14 @@ function TargetCard({ d, model, holdings, weight, open, openFund, onPage }) {
   const { t } = useI18n();
   const { rows, tolerance, other, configured } = model;
   const outside = rows.filter((r) => r.status === "overweight" || r.status === "underweight");
+  const pendingCash = d.byAccount.some(a => a.cashComparison);
   const worst = rows.reduce((largest, r) => r.drift != null && (!largest || Math.abs(r.drift) > Math.abs(largest.drift)) ? r : largest, null);
-  const max = Math.min(1, Math.max(
+  const min = Math.min(0, ...rows.map(r => r.weight ?? 0)) * 1.05;
+  const max = Math.max(
     0.01,
     other?.weight ?? 0,
     ...rows.map((r) => Math.max(r.weight ?? 0, r.targetWeight == null ? 0 : r.targetWeight + tolerance)),
-  ) * 1.05);
+  ) * 1.05;
   const toleranceText = "±" + percentInput(tolerance) + " pp";
   return (
     <section className="card alloc-targets" aria-labelledby="allocation-target-title">
@@ -968,6 +984,10 @@ function TargetCard({ d, model, holdings, weight, open, openFund, onPage }) {
       <div className={"alloc-target-summary" + (outside.length ? " outside" : "")}>
         {!configured ? (
           <b>{t("alloc.targets.unconfigured")}</b>
+        ) : !worst ? (
+          <b>{t("alloc.targets.unavailable")}</b>
+        ) : pendingCash ? (
+          <b>{t("alloc.targets.checkCash")}</b>
         ) : outside.length ? (
           <>
             <b>{t("alloc.targets.outsideCount", { count: outside.length })}</b>
@@ -991,7 +1011,7 @@ function TargetCard({ d, model, holdings, weight, open, openFund, onPage }) {
                 <span className="alloc-target-value"><b>{pct(r.weight)}</b><span className="cap">{t("alloc.targets.targetValue", { pct: pct(r.targetWeight) })}</span></span>
               </div>
               <BulletBar
-                actual={r.weight} target={r.targetWeight} tolerance={tolerance} max={max}
+                actual={r.weight} target={r.targetWeight} tolerance={tolerance} min={min} max={max}
                 title={t("alloc.targets.bulletTitle", { actual: pct(r.weight), target: pct(r.targetWeight), tol: toleranceText })}
               />
               <div className="alloc-target-line">
@@ -1000,7 +1020,7 @@ function TargetCard({ d, model, holdings, weight, open, openFund, onPage }) {
                     <span className={out ? "warn" : "cap"}>{driftText(r.drift, t)}</span>
                     <span className="cap">{out ? t("alloc.targets.outsideBand") : t("alloc.targets.insideBand")} {toleranceText}</span>
                     <span className="sp" />
-                    {out ? <b>{changeTrade(r, t)}</b> : <span className="cap">{t("alloc.targets.noAction")}</span>}
+                    {!pendingCash && (out ? <b>{changeTrade(r, t)}</b> : <span className="cap">{t("alloc.targets.noAction")}</span>)}
                   </>
                 ) : <span className="cap">{r.targetWeight == null ? t("alloc.targets.unconfigured") : "—"}</span>}
               </div>
@@ -1025,7 +1045,7 @@ function TargetCard({ d, model, holdings, weight, open, openFund, onPage }) {
             <div className="alloc-target-line">
               <b>{t("alloc.targets.otherInvestments")}</b><span className="sp" /><span><b>{pct(other.weight)}</b> <span className="cap">{aud(other.valueAud)}</span></span>
             </div>
-            <BulletBar actual={other.weight} max={max} title={`${t("alloc.targets.otherInvestments")} ${aud(other.valueAud)}`} />
+            <BulletBar actual={other.weight} min={min} max={max} title={`${t("alloc.targets.otherInvestments")} ${aud(other.valueAud)}`} />
           </section>
         )}
       </div>
@@ -1116,6 +1136,7 @@ export function Allocation({ d, run, onPage }) {
   const current = d.exposure.rows.find((row) => row.key === chosen);
   return (
     <>
+      {d.byAccount.map(a => <CashNotice key={a.id} account={a} onReview={() => onPage("imports", { account: a.id })} />)}
       <div className="allocation-studio">
         <CompanyChart key={scopeKey} d={d} weight={weight} holdings={holdings} openFund={setFund}
           chosen={chosen} choose={choose} height={aspect === "21:9" ? 500 : 430} />

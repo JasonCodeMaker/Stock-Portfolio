@@ -54,7 +54,7 @@ export function buildCoreSatelliteAllocation(allocation: AllocationRow[], totalA
   ];
   const grouped = groups.flatMap((group): AllocationRow[] => {
     const valueAud = allocation.filter((row) => group.types.includes(row.type)).reduce((sum, row) => sum + row.valueAud, 0);
-    return valueAud > 0 ? [{ key: group.key, label: group.label, type: group.type, valueAud, weight: toWeight(valueAud, totalAud) }] : [];
+    return valueAud !== 0 ? [{ key: group.key, label: group.label, type: group.type, valueAud, weight: toWeight(valueAud, totalAud) }] : [];
   });
   return [...etfs, ...grouped].sort((a, b) => b.valueAud - a.valueAud);
 }
@@ -86,13 +86,13 @@ export function buildBreakdownNodes(
     return aggregate(holdings.flatMap((row) => row.audValue === null ? [] : [{ key: row.localCurrency, label: row.localCurrency, valueAud: row.audValue, type: row.type }]), totalAud);
   }
   if (lens === "assets") {
-    return aggregate(exposure.rows.map((row) => ({ key: row.type, label: assetTypeLabel(row.type), valueAud: row.totalAud, type: row.type, directAud: row.directAud, viaEtfsAud: row.viaEtfsAud })), exposure.totalAud);
+    return aggregate(exposure.rows.map((row) => ({ key: row.type, label: assetTypeLabel(row.type), valueAud: row.totalAud, type: row.type, directAud: row.directAud, viaEtfsAud: row.viaEtfsAud })), totalAud);
   }
   const field = lens === "sectors" ? "sector" : "country";
   return aggregate(exposure.rows.map((row) => {
     const label = row.type === "cash" ? "Cash" : row.type === "etf" ? NOT_LOOKED_THROUGH : row[field] ?? "Unclassified";
     return { key: label, label, valueAud: row.totalAud, type: row.type, directAud: row.directAud, viaEtfsAud: row.viaEtfsAud };
-  }), exposure.totalAud);
+  }), totalAud);
 }
 
 export function assetTypeLabel(type: AssetType): string {

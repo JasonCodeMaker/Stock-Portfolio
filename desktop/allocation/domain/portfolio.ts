@@ -117,9 +117,10 @@ export function normalizeHolding(
 
   let status: NormalizedHolding["status"] = "valued";
   let issue: string | undefined;
-  if (quantity < 0 || (type === "cash" && nativeValue !== null && nativeValue < 0)) {
+  // Cash is a signed balance. A debit reduces net assets without creating a short security.
+  if (holding.holdingType !== "cash" && quantity < 0) {
     status = "unsupported-position";
-    issue = "Negative quantity or cash is not supported in v1";
+    issue = "Short security positions are not supported";
   } else if (audValue === null && nativeValue === null) {
     status = "unvalued";
     issue = "No usable market value";
@@ -193,7 +194,7 @@ function buildWarnings(holdings: NormalizedHolding[]): PortfolioWarning[] {
       id: "unsupported-position",
       severity: "critical",
       title: "Unsupported portfolio position",
-      detail: "Negative quantity, short positions, or negative cash stop percentage-based X-Ray calculations.",
+      detail: "Short security positions prevent allocation percentages from being calculated.",
       holdingIds: unsupported.map((row) => row.id),
     });
   }

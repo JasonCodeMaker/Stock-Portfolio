@@ -12,6 +12,16 @@ const allocation: AllocationRow[] = [
 ];
 
 describe("visualization derivations", () => {
+  it("retains net cash debits and never substitutes a priced subtotal for a missing portfolio total", () => {
+    const rows = buildCoreSatelliteAllocation([...allocation, { key: "debit", label: "Cash", type: "cash", valueAud: -200, weight: -0.25 }], 800);
+    expect(rows.find(r => r.type === "cash")).toMatchObject({ valueAud: -50, weight: -0.0625 });
+    const partial: ExposureModel = { ...emptyExposure, incomplete: true, rows: [
+      { key: "cash", label: "Cash", type: "cash", totalAud: 1000, portfolioWeight: null, directAud: 1000, viaEtfsAud: 0, sources: [] },
+    ] };
+    for (const lens of ["assets", "countries", "sectors"] as const)
+      expect(buildBreakdownNodes(lens, [], [], partial, null)[0].weight).toBeNull();
+  });
+
   it("builds core-satellite rebalance rows with individual ETFs and grouped stocks and cash", () => {
     const rows = buildCoreSatelliteAllocation(allocation, 1000);
     expect(rows.map((row) => [row.key, row.valueAud, row.weight])).toEqual([

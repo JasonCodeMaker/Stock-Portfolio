@@ -362,6 +362,19 @@ export async function directStocks(db, ids, today) {
   return [...stocks.values()];
 }
 
+// A balance is evidence of a discrepancy, never evidence of a particular transfer.
+// Keep the original precision for review, allowing for cent-rounded broker balances.
+function cashDifferences(cash, reported) {
+  const differences = [];
+  for (const currency of [...new Set([...cash.keys(), ...Object.keys(reported)])].sort()) {
+    const ledger = cash.get(currency) ?? D(0), broker = D(reported[currency]);
+    const delta = broker.minus(ledger);
+    if (delta.abs().gte("0.005"))
+      differences.push({ currency, ledger: ledger.toFixed(), broker: broker.toFixed(), delta: delta.toFixed() });
+  }
+  return differences;
+}
+
 function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, date)) {
   const rows = [],
     warnings = [...new Set(pos.warnings)];
@@ -475,14 +488,7 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
     complete.securities = false;
   }
   const sameDay = broker?.day === date;
-  const cashAgrees =
-    sameDay &&
-    [...new Set([...pos.cash.keys(), ...Object.keys(broker.cash)])].every((c) =>
-      (pos.cash.get(c) || D(0))
-        .minus(broker.cash[c] ?? 0)
-        .abs()
-        .lt("0.005"),
-    );
+  const cashAgrees = sameDay && !cashDifferences(pos.cash, broker.cash).length;
   const useBroker = cashAgrees && quantitiesAgree && !pos.warnings.length;
   if (sameDay && !useBroker) warnings.push(tMain("flows.brokerSnapshotMismatch"));
   const brokerCash = !book.live && useBroker && broker.cashTotal != null ? Number(broker.cashTotal) : null;
@@ -577,7 +583,21 @@ function summarizeHoldings(rows, closedIncome) {
     openGain: count === securities.length ? knownGain.toNumber() : null };
 }
 function combined(book, selected, date, settings) {
-  const accounts = selected.map((a) => snapshot(book, a, date, settings.typeOverrides));
+  const accounts = selected.map((a) => {
+    const pos = positions(book, a, date);
+    const view = snapshot(book, a, date, settings.typeOverrides, pos);
+    const broker = last(book.brokerValues.get(a.id), date);
+    const reviewed = last(book.statements.get(a.id), date);
+    view.cashComparison = null;
+    if (broker && (!reviewed || reviewed.day < broker.day)) {
+      // Replaying at the date of the evidence avoids attributing later deposits to a missing FX trade.
+      const atClose = broker.day === date ? pos : positions(book, a, broker.day);
+      const differences = cashDifferences(atClose.cash, broker.cash);
+      if (differences.length)
+        view.cashComparison = { date: broker.day, source: broker.source, differences };
+    }
+    return view;
+  });
   const valuations = accounts.map((a) => a.valuation);
   const sum = (key, values = accounts) =>
     values.some((a) => a[key] == null) ? null : values.reduce((n, a) => n.plus(a[key]), D(0)).toNumber();

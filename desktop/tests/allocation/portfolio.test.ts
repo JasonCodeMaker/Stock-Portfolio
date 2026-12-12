@@ -19,6 +19,19 @@ function holding(overrides: Partial<HoldingInput> = {}): HoldingInput {
 }
 
 describe("holding normalization", () => {
+  it("counts a signed cash balance only when it can be valued and never divides by zero or negative assets", () => {
+    const balance = holding({ holdingType: "cash", quantity: -10, marketValue: { local: -10, base: null } });
+    const cash = normalizeHolding(balance, account, null, fx);
+    expect(cash).toMatchObject({ type: "cash", status: "valued", audValue: -15 });
+    expect(normalizeHolding(balance, account, null, null).status).toBe("unvalued");
+    for (const amount of [10, 15]) {
+      const stock = normalizeHolding(holding({ marketValue: { local: null, base: amount } }), account, profile, fx);
+      const model = buildPortfolioModel([cash, stock], [account.id]);
+      expect(model.totalAud).toBe(amount - 15);
+      expect(model.instrumentAllocation.every(r => r.weight === null)).toBe(true);
+    }
+  });
+
   it("uses local value × selected USD/AUD quote", () => {
     const result = normalizeHolding(holding(), account, profile, fx);
     expect(result.audValue).toBe(1500);
