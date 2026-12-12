@@ -90,6 +90,7 @@ function ActivityChanges({ rows, done }) {
                 </td>
                 <td className="l">
                   {rowType(r, t, typeLabel)} {r.symbol}
+                  {(r.mic || r.kind) && <small>{[r.mic, r.kind && t(`editor.type.${r.kind}`)].filter(Boolean).join(" · ")}</small>}
                 </td>
                 <td className="l wrap">
                   {r.edits?.length
@@ -263,6 +264,8 @@ export function ImportPreview({ result, done, accounts, confirm, close, reconcil
           <h3>{result.choices?.length ? t("preview.choicesFirst", { count: result.choices.length })
             : webullFundsIncomplete ? t("preview.webullFundsIncomplete") : title}</h3>
           {note && <p>{note}</p>}
+          {(result.reports || [result]).some(r => r.webullFxCheck) && <p>{t("preview.webullFxCheck")}</p>}
+          {(result.reports || [result]).some(r => r.webullProfileCheck) && <p>{t("preview.webullProfileCheck")}</p>}
           {priceWarnings.map((warning) => (
             <p key={warning}>{t("preview.warningSuffix", { warning })}</p>
           ))}

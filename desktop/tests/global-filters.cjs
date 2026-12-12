@@ -6,7 +6,6 @@ const assert = require("node:assert/strict"),
   fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
-const { choosePeriod, chosenPeriods } = require("./fixtures/period.cjs");
 const root = path.join(__dirname, ".."),
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "stack-portfolio-filters-"));
 const env = {
@@ -40,11 +39,10 @@ async function launch() {
     await p.getByRole("button", { name: "打开示例账本" }).click();
     await p.getByRole("heading", { name: "总览", exact: true }).waitFor();
     let head = p.locator("header.head");
-    // The head names the valuation date, the last sample close, rather than 「今天」.
-    const latest = /^估值日 (2026-)?10-30$/;
     const page = (name) => p.getByRole("navigation", { name: "页面" }).getByRole("button", { name, exact: true }).click();
-    const preset = (name) => ({ click: () => choosePeriod(p, name) });
-    const pressed = () => chosenPeriods(p);
+    const preset = (name) => p.getByRole("group", { name: "期间" }).getByRole("button", { name, exact: true });
+    const pressed = () =>
+      p.getByRole("group", { name: "期间" }).locator("button[aria-pressed=true]").allInnerTexts();
 
     // The four analysis pages carry the account scope and the valuation date; the maintenance pages do not.
     for (const name of ["总览", "收益复盘", "配置分析", "持仓"]) {
@@ -52,7 +50,7 @@ async function launch() {
       await p.getByRole("heading", { name, exact: true }).waitFor();
       await head.getByRole("button", { name: "账户范围 · 全部账户" }).waitFor();
       assert.equal(await head.getByLabel("估值日").count(), 1, name);
-      assert.match(await head.locator(".date-pick").innerText(), latest);
+      assert.match(await head.locator(".date-pick").innerText(), /今天/);
     }
     for (const name of ["导入与对账", "设置"]) {
       await page(name);
@@ -64,8 +62,7 @@ async function launch() {
     await page("总览");
     assert.deepEqual(await pressed(), ["今年以来"]);
     const labels = ["本日", "本周", "本月", "近 3 月", "近 6 月", "今年以来", "近一年", "全部"];
-    // Four presets show; the rest are in 更多.
-    assert.deepEqual(await p.getByRole("group", { name: "期间" }).getByRole("button").allTextContents(), ["本月", "今年以来", "近一年", "全部", "更多"]);
+    assert.deepEqual(await p.getByRole("group", { name: "期间" }).getByRole("button").allTextContents(), labels);
     for (const label of labels) {
       await preset(label).click();
       await p.getByRole("region", { name: "关键数字" }).getByText(label + "投资盈亏", { exact: true }).waitFor();
@@ -89,7 +86,7 @@ async function launch() {
     assert.match(await head.locator(".date-pick").innerText(), /2025-12-31/);
     await head.getByRole("button", { name: "回到今天" }).click();
     await head.getByText("正在查看").waitFor({ state: "detached" });
-    assert.match(await head.locator(".date-pick").innerText(), latest);
+    assert.match(await head.locator(".date-pick").innerText(), /今天/);
 
     // A custom range set on the review: on the overview no preset is selected and 「起 至 止 ✕」 shows.
     await page("收益复盘");
@@ -122,7 +119,7 @@ async function launch() {
     await head.getByRole("button", { name: "账户范围 · IBKR" }).waitFor();
     assert.deepEqual(await pressed(), ["本月"]);
     assert.equal(await head.getByText("正在查看").count(), 0);
-    assert.match(await head.locator(".date-pick").innerText(), latest);
+    assert.match(await head.locator(".date-pick").innerText(), /今天/);
 
     // Switching the book returns all three filters to their defaults.
     await head.getByLabel("估值日").fill("2026-10-20");

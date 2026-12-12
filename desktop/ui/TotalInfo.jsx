@@ -3,48 +3,9 @@ import { createPortal } from "react-dom";
 import { useI18n } from "./i18n.jsx";
 import { Icon } from "./icons";
 
-// Every overview figure traces back to its GLOSSARY.md term: what it means, then how it is
-// calculated. Keys are i18n messages; two reuse the return review's method notes.
-const TERMS = {
-  totalAssets: {},
-  currentValuation: {},
-  pricedSubtotal: {},
-  closeChange: {},
-  recentCloseChange: {},
-  holdingsGain: {},
-  investmentGain: {},
-  twr: { calc: "review.method.twrDesc" },
-  annualised: { name: "review.method.annTitle", calc: "review.method.annDesc" },
-  netFlow: {},
-  breakdown: {},
-  currencyEffect: {},
-  fxTranslation: {},
-};
-const keys = (id) => ({
-  name: TERMS[id].name ?? `term.${id}.name`,
-  def: `term.${id}.def`,
-  calc: TERMS[id].calc ?? `term.${id}.calc`,
-});
-export const termIds = Object.keys(TERMS);
-
-// A label followed by its definition icon. The icon stays on the line of the label's last
-// character, so a wrapped label never leaves it alone on a line.
-export function Labelled({ label, info }) {
-  if (!info) return label;
-  const chars = Array.from(String(label));
-  return <>{chars.slice(0, -1).join("")}<span className="term-nowrap">{chars.at(-1)}{info}</span></>;
-}
-
-// The figure a definition explains: the KPI or row that holds the icon, the KPI the icon sits beside
-// (the hero), or else the card.
-function figureOf(trigger) {
-  return trigger.closest(".kpi, .split") ?? trigger.parentElement?.querySelector(":scope > .kpi")
-    ?? trigger.closest(".card") ?? trigger;
-}
-
 // Places the popover next to its icon without covering the figure: below, above, right or left of the
 // figure, whichever fits and sits nearest the icon. With no room anywhere it drops under the icon.
-export function placeBeside(box, trigger, figure, viewport, margin = 8) {
+function placeBeside(box, trigger, figure, viewport, margin = 8) {
   const { width: w, height: h } = box;
   const x = (left) => Math.max(margin, Math.min(viewport.width - w - margin, left));
   const y = (top) => Math.max(margin, Math.min(viewport.height - h - margin, top));
@@ -60,7 +21,7 @@ export function placeBeside(box, trigger, figure, viewport, margin = 8) {
 
 // A quiet icon after a figure's label. It opens the terms behind that figure in a small popover beside
 // the icon: Esc or a click elsewhere closes it, and focus comes back to the icon.
-export function TermInfo({ label, terms, className = "" }) {
+export function TotalInfo({ label, terms }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const button = useRef(null),
@@ -73,7 +34,7 @@ export function TermInfo({ label, terms, className = "" }) {
     el.showPopover({ source: trigger });
     const place = () => {
       const spot = placeBeside(el.getBoundingClientRect(), trigger.getBoundingClientRect(),
-        figureOf(trigger).getBoundingClientRect(), { width: innerWidth, height: innerHeight });
+        trigger.parentElement.querySelector(".overview-total").getBoundingClientRect(), { width: innerWidth, height: innerHeight });
       el.style.left = spot.left + "px";
       el.style.top = spot.top + "px";
       el.dataset.covers = spot.covers ? "1" : "0";
@@ -100,7 +61,7 @@ export function TermInfo({ label, terms, className = "" }) {
   const name = t("term.open", { term: label });
   return (
     <>
-      <button type="button" ref={button} className={"term-info " + className} aria-label={name} title={open ? undefined : name}
+      <button type="button" ref={button} className="hero-term" aria-label={name} title={open ? undefined : name}
         aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}>
         <Icon name="info" size={14} />
@@ -114,12 +75,12 @@ export function TermInfo({ label, terms, className = "" }) {
             if (next && !pop.current?.contains(next) && next !== button.current) pop.current?.hidePopover();
           }}>
           {terms.map((termId) => {
-            const k = keys(termId);
+            const key = "term." + termId;
             return (
               <section key={termId}>
-                <h3>{t(k.name)}</h3>
-                <p>{t(k.def)}</p>
-                <p className="term-calc"><b>{t("term.calcLabel")}</b>{t(k.calc)}</p>
+                <h3>{t(key + ".name")}</h3>
+                <p>{t(key + ".def")}</p>
+                <p className="term-calc"><b>{t("term.calcLabel")}</b>{t(key + ".calc")}</p>
               </section>
             );
           })}

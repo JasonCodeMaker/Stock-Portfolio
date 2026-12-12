@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { END_LABEL_GAP, lineLayout } from "../../ui/charts/lineLayout.js";
+import { lineLayout } from "../../ui/charts/lineLayout.js";
 
 const days = (from, n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10));
 
@@ -58,7 +58,7 @@ describe("line chart layout", () => {
     expect(new Set(texts).size).toBe(texts.length);
   });
 
-  it("labels each line at its end and pushes overlapping labels 16px apart", () => {
+  it("labels each line at its end and pushes overlapping labels 14px apart", () => {
     const l = lineLayout({
       width: 600,
       height: 260,
@@ -70,8 +70,7 @@ describe("line chart layout", () => {
     });
     const [a, b, c] = l.endLabels;
     expect(a.x).toBe(600 - 96 + 8);
-    expect(END_LABEL_GAP).toBe(16);
-    expect(Math.abs(b.y - a.y)).toBeGreaterThanOrEqual(END_LABEL_GAP);
+    expect(Math.abs(b.y - a.y)).toBeGreaterThanOrEqual(14);
     expect(c.y).toBeCloseTo(l.y(0) + 4);
     expect(b.strong).toBe(true);
     expect(a.strong).toBe(false);

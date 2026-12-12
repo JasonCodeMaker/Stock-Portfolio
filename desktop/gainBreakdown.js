@@ -111,9 +111,11 @@ export function gainBreakdown(context, summary) {
     row.assetId ??= id;
     return row;
   }
+  let missingRate = false;
   const convert = (amount, currency, date, account) => {
     if (amount.isZero()) return D(0);
     const fx = rate(book, currency, date, account);
+    if (!fx) missingRate = true;
     return fx ? amount.mul(fx.price) : D(0);
   };
   const replay = (date) =>
@@ -185,6 +187,8 @@ export function gainBreakdown(context, summary) {
       row.unrealised = row.unrealised.plus(e.activityType === "TRANSFER_IN" ? carried.neg() : carried);
     }
   }
+  // A missing fee or income conversion would be silently absorbed by the FX residual.
+  if (missingRate) return null;
   const rows = [...groups.values()];
   for (const r of rows) if (r.kind === "security") r.fx = r.price.minus(r.realised).minus(r.unrealised);
   const totals = Object.fromEntries(parts.map(([p]) => [p, rows.reduce((n, r) => n.plus(r[p]), D(0))]));
@@ -218,9 +222,11 @@ export function cumulativeIncome(book, acc, date) {
     if (!out.has(id)) out.set(id, { realised: D(0), dividends: D(0) });
     return out.get(id);
   };
-  const aud = (amount, currency, day) => {
+  const add = (id, field, amount, currency, day) => {
+    if (amount.isZero()) return;
+    const item = entry(id);
     const fx = rate(book, currency, day, acc.id);
-    return fx ? amount.mul(fx.price) : D(0);
+    item[field] = fx && item[field] != null ? item[field].plus(amount.mul(fx.price)) : null;
   };
   for (const { event: e, day, cost } of replayLots(book, acc, date).sales) {
     if (cost == null) continue;
@@ -229,14 +235,14 @@ export function cumulativeIncome(book, acc, date) {
       .mul(D(e.quantity).abs())
       .minus(D(e.fee).abs())
       .minus(D(e.tax).abs());
-    entry(e.assetId).realised = entry(e.assetId).realised.plus(aud(proceeds.minus(cost), currency, day));
+    add(e.assetId, "realised", proceeds.minus(cost), currency, day);
   }
   for (const { current: e } of book.byAccount.get(acc.id) || []) {
     const day = dayOf(e.date);
     if (!live(e) || day > date) continue;
     for (const s of shares(book, e))
       if (s.part === "income" && s.asset && !s.amount.isZero())
-        entry(s.asset).dividends = entry(s.asset).dividends.plus(aud(s.amount, e.currency, day));
+        add(s.asset, "dividends", s.amount, e.currency, day);
   }
   return out;
 }

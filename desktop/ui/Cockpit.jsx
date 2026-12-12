@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { canonicalIdentity } from "../allocation/domain/identifiers";
-import { api, aud, fmt, kind, num, pct, signedPct, types, Delta } from "./common";
+import { api, aud, fmt, kind, num, signedPct, types, Delta } from "./common";
 import { HoldingEditor } from "./HoldingEditor";
 import { Detail, useRowKeys, useShell } from "./Shell";
 import { closeTimeLabel, quoteDetails, quoteStatus } from "./MarketQuotes";
@@ -289,13 +289,9 @@ export function SecurityDetail({ d, security, onClose, openRepair, dock }) {
   const average = quantity > 0 && localCost != null ? localCost / quantity : null;
   const gainRate = group?.gain != null && group.cost > 0 ? group.gain / group.cost : null;
   const missingCost = rows.some((r) => r.costLocal == null);
-  // Share of the portfolio and its move since the previous trading day (in percentage points).
-  const weight = group?.value != null && d.portfolio.totalAud > 0 ? group.value / d.portfolio.totalAud : null;
-  const weightChange = group?.newPosition ? t("holdings.detail.newPosition")
-    : group?.weightChangePp != null ? t("holdings.detail.weightChange", { value: signedPct(group.weightChangePp / 100).replace("%", "") }) : null;
   const withinCurrency = (n) => n == null ? "—" : currency + " " + price(n);
   return (
-    <Detail title={security.ticker} onClose={onClose} dock={dock} follow>
+    <Detail title={security.ticker} onClose={onClose} wide={dock !== undefined} dock={dock}>
       <div className="holdings-detail">
         <div className="row m0 holdings-detail-meta">
           {security.name && security.name !== security.ticker && <span className="cap">{security.name}</span>}
@@ -307,9 +303,7 @@ export function SecurityDetail({ d, security, onClose, openRepair, dock }) {
         </div>
         {group && (
           <div className="dl">
-            <div><span className="cap">{t("holdings.col.value")}</span><b>{aud(group.value, 2)}</b>
-              {weight != null && <span className="cap">{t("holdings.detail.weight", { pct: pct(weight) })}
-                {weightChange && t("common.middot") + weightChange}</span>}</div>
+            <div><span className="cap">{t("holdings.col.value")}</span><b>{aud(group.value, 2)}</b></div>
             <div>
               <span className="cap">{t("holdings.unrealised")}</span>
               <b>{missingCost ? <span className="warn">{t("common.pending")}</span> : <Delta amount={group.gain} />}</b>
@@ -572,7 +566,7 @@ function CashDetail({ account, onClose, dock }) {
   const { t } = useI18n();
   const rows = account.rows.filter((row) => row.type === "cash");
   return (
-    <Detail title={t("holdings.cashModalTitle", { account: account.name })} onClose={onClose} dock={dock} follow>
+    <Detail title={t("holdings.cashModalTitle", { account: account.name })} onClose={onClose} wide dock={dock}>
       <div className="holdings-detail">
         <p className="cap">{t("holdings.cashValueHeader", { value: aud(account.valuation.cash, 2) })}</p>
         {rows.length ? (

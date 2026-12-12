@@ -23,9 +23,6 @@ const signOf = (n, digits, plus) => {
 };
 export const aud = (n, digits = 0) =>
   n == null || !Number.isFinite(Number(n)) ? "—" : signOf(n, digits) + "A$" + fmt(Math.abs(n), digits);
-// A YYYY-MM-DD day as MM-DD when it falls in the same year as `reference`.
-export const shortDay = (date, reference) =>
-  date && reference && date.slice(0, 4) === reference.slice(0, 4) ? date.slice(5) : date;
 export const pct = (n) => (n == null ? "—" : fmt(n * 100, 1) + "%");
 export const signedAud = (n, digits = 2) =>
   n == null || !Number.isFinite(Number(n)) ? "—" : signOf(n, digits, true) + "A$" + fmt(Math.abs(n), digits);
@@ -45,11 +42,6 @@ export function directedPct(rate, unit) {
   const mark = directionMark(tone(rate, 4));
   return (mark ? mark + " " : "") + rateText(rate, unit);
 }
-// A gain or loss as plain text (chart tooltips), with the same mark and sign Delta draws.
-export function directedAud(amount, digits = 2) {
-  const mark = directionMark(tone(amount, digits));
-  return (mark ? mark + " " : "") + signedAud(amount, digits);
-}
 
 export function Delta({ amount, rate, digits = 2, currency = true, rateUnit }) {
   const { t } = useI18n();
@@ -57,7 +49,7 @@ export function Delta({ amount, rate, digits = 2, currency = true, rateUnit }) {
     direction = tone(basis, amount == null ? 4 : digits);
   if (basis == null) return <span className="delta">—</span>;
   return (
-    <span className={"delta " + direction + (amount == null ? " rate-only" : "")}>
+    <span className={"delta " + direction}>
       {direction && <i aria-hidden="true">{directionMark(direction)}</i>}
       {amount != null && (currency ? signedAud(amount, digits) : signedAud(amount, digits).replace("A$", ""))}
       {rate != null && <em>{amount != null ? t("common.openParen") + rateText(rate, rateUnit) + t("common.closeParen") : rateText(rate, rateUnit)}</em>}

@@ -13,13 +13,13 @@ const identity = (v) => String(v);
  *
  * series:  [{ name, color, values, width?, dash?, step?, area?: true | "sign" }]
  *          `width` emphasises a line (bold end label); `area` fills to zero ("sign" = gain/loss colours).
+ *          `axis: "right"` plots an independently scaled line with the `formatRightAxis` formatter.
  * dates:   date per index (ISO strings), used for the x axis and the tooltip heading.
  * between: [i, j] fills between series i (above = gain colour) and series j (below = loss colour).
  * bands:   [{ from, to, label?, color? }] shaded index intervals with a top rule and label.
  * markers: [{ index, value, label?, color? }] dots with a label.
  * zero, lo, hi, labels, padRight: see lineLayout.
- * formatAxis(v, { top }), formatValue(v, series), formatDate(date): text formatting. `top` marks the
- *          highest value tick, where a caller can state the axis unit once.
+ * formatAxis(v), formatValue(v, series), formatDate(date): text formatting.
  * onSelect(date), onZoom(from, to): optional observation and range selection.
  * width / hoverIndex: fixed values for static rendering and tests.
  */
@@ -37,6 +37,7 @@ export function LineChart({
   bands = [],
   markers = [],
   formatAxis = identity,
+  formatRightAxis = identity,
   formatValue,
   formatDate = identity,
   formatAxisDate,
@@ -67,17 +68,17 @@ export function LineChart({
     const axisDate = formatAxisDate ?? (dates?.length ? dateLabeler(dates[0], dates[dates.length - 1], t) : undefined);
     const l = lineLayout({ width, height, series, dates, zero, lo, hi, labels,
       padLeft: margins.left, padRight: margins.right == null ? padRight : Math.max(padRight ?? 0, margins.right),
-      formatAxisDate: axisDate });
+      rightAxisWidth: margins.rightAxis, formatAxisDate: axisDate });
     const { plot, x, y } = l;
-    const topTick = l.ticks.reduce((best, tick, i) => (tick.y < l.ticks[best].y ? i : best), 0);
-    const tickLabels = l.ticks.map(({ value }, i) => formatAxis(value, { top: i === topTick }));
-    labelKey = JSON.stringify([tickLabels, l.endLabels.map(e => [e.name, e.strong])]);
+    const tickLabels = l.ticks.map(({ value }) => formatAxis(value));
+    const rightTickLabels = l.rightTicks.map(({ value }) => formatRightAxis(value));
+    labelKey = JSON.stringify([tickLabels, rightTickLabels, l.endLabels.map(e => [e.name, e.strong])]);
     const defined = (v) => Number.isFinite(v);
     const pathOf = (s) =>
       line()
         .defined(defined)
         .x((_, i) => x(i))
-        .y((v) => y(v))
+        .y((v) => l.seriesY(s, v))
         .curve(s.step ? curveStepAfter : curveLinear)(s.values);
     const fillTo = (s, base) =>
       area()
@@ -204,6 +205,12 @@ export function LineChart({
             </g>
           ))}
         </g>
+        {l.rightTicks.map((t, i) => (
+          <g key={t.value}>
+            <line className="ch-grid" x1={plot.right} x2={plot.right + 5} y1={t.y} y2={t.y} />
+            <text className="ch-axis ch-right-tick" x={plot.right + LABEL_GAP} y={t.y + 4}>{rightTickLabels[i]}</text>
+          </g>
+        ))}
         {l.zeroY != null && <line className="ch-zero" x1={plot.left} x2={plot.right} y1={l.zeroY} y2={l.zeroY} />}
         {l.xLabels.map((t, i) => (
           <text key={i} className="ch-axis" x={t.x} y={height - 6} textAnchor={t.anchor}>
@@ -269,7 +276,7 @@ export function LineChart({
             <line className="ch-cross" x1={hx} x2={hx} y1={plot.top} y2={plot.bottom} />
             {series.map((s, i) =>
               defined(s.values[shown]) ? (
-                <circle key={i} className="ch-dot" cx={hx} cy={y(s.values[shown])} r={3.5} style={{ fill: s.color }} />
+                <circle key={i} className="ch-dot" cx={hx} cy={l.seriesY(s, s.values[shown])} r={3.5} style={{ fill: s.color }} />
               ) : null,
             )}
           </g>
@@ -280,8 +287,8 @@ export function LineChart({
     if (hx != null && !drag) {
       const flip = hx > (plot.left + plot.right) / 2;
       const valueText = formatValue ?? ((v) => formatAxis(v));
-      const rows = series.filter((s) => defined(s.values[shown])).map((s) => ({
-        name: s.name, color: s.color, value: valueText(s.values[shown], s),
+      const rows = series.filter((s) => defined(s.values[shown]) || s.axis === "right").map((s) => ({
+        name: s.name, color: s.color, value: defined(s.values[shown]) ? valueText(s.values[shown], s) : t("chart.noData"),
       }));
       const date = dates?.[shown] == null ? "" : formatDate(dates[shown]);
       if (keyboardIndex != null) announcement = [date, ...rows.map((r) => r.name + " " + r.value)].join(t("common.comma"));
@@ -310,6 +317,7 @@ export function LineChart({
       svg.querySelectorAll(selector), label => label.getBBox().width)));
     setMargins({
       left: Math.max(MARGIN.left, widest(".ch-left-ticks text") + LABEL_GAP + 4),
+      rightAxis: widest(".ch-right-tick") + LABEL_GAP,
       right: Math.max(MARGIN.rightBare, widest(".ch-end") + LABEL_GAP + 4),
     });
   }, [labelKey]);

@@ -37,6 +37,7 @@ export function closeBook(db) {
       id,
       prices.filter((q) => !["Webull AU", "Twelve Data"].includes(q.source)),
     );
+  book.portfolioRates = book.prices;
   for (const [id, values] of book.brokerValues)
     book.brokerValues.set(
       id,

@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+import { WEBULL_ASX_REVISION, WEBULL_US_REVISION, applyWebullProfile, usTradeDate, webullSecurity, webullSymbol } from "./webullListings";
 import type { NetworkClient, NetworkResponse } from "../networkTypes";
 import type { BrokerActivity } from "./types";
 
@@ -267,113 +269,112 @@ export async function listWebullAccounts(
 
 function sixMonthsAgo(): string {
   const date = new Date();
+  const day = date.getUTCDate();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() - 6);
+  const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+  date.setUTCDate(Math.min(day, end.getUTCDate()));
   return date.toISOString().slice(0, 10);
 }
 
 function ordersFromResponse(value: unknown): JsonObject[] {
   const data = unwrapData(value);
-  const groups = Array.isArray(data)
-    ? data
-    : Array.isArray(asObject(data)?.orders) ? asObject(data)?.orders as unknown[] : [];
+  const groups = Array.isArray(data) ? data : asObject(data) ? [data] : [];
   return groups.flatMap((group): JsonObject[] => {
     const object = asObject(group);
     const nested = object?.orders;
-    if (Array.isArray(nested)) return nested.flatMap((order) => asObject(order) ? [asObject(order) as JsonObject] : []);
+    if (Array.isArray(nested)) return nested.flatMap((item) => {
+      const order = asObject(item);
+      if (!order) return [];
+      return [{
+        market: object?.market, currency: object?.currency, exchange_code: object?.exchange_code,
+        ...order,
+        client_order_id: firstString(order.client_order_id, order.clientOrderId, object?.client_order_id, object?.clientOrderId),
+      }];
+    });
     return object ? [object] : [];
   });
 }
 
-interface WebullListing {
-  exchangeMic?: string;
-  currency: string;
-  yahooSuffix: string;
-  // Set when the listing differs from the US default every order was forced
-  // onto before 0.3.4, so a repeat sync repairs those stored activities instead
-  // of leaving them priced against the wrong Yahoo ticker.
-  importRevision?: string;
-}
+type WebullAccess = WebullCredentials & { accessToken: string; accountId: string };
 
-// Webull Australia's order endpoints report no exchange, so a bare ticker is
-// ambiguous: Yahoo prices `IVV` as the NYSE Arca fund, not the ASX one an AU
-// brokerage account actually holds. Fall back to the ASX listing this host
-// serves, and only leave a security on the US listing when the order says so.
-const ASX_LISTING: WebullListing = {
-  exchangeMic: "XASX",
-  currency: "AUD",
-  yahooSuffix: ".AX",
-  importRevision: "webull-listing-v2",
-};
-const US_LISTING: WebullListing = { currency: "USD", yahooSuffix: "" };
-
-const LISTING_BY_CURRENCY: Record<string, WebullListing> = {
-  AUD: ASX_LISTING,
-  USD: US_LISTING,
-};
-
-function webullListing(currency: string): WebullListing {
-  const normalized = currency.trim().toUpperCase();
-  if (!normalized) return ASX_LISTING;
-  return LISTING_BY_CURRENCY[normalized] ?? { currency: normalized, yahooSuffix: "" };
-}
-
-function orderListing(order: JsonObject): WebullListing {
-  return webullListing(firstString(
-    order.currency, order.currency_code, order.currencyCode, order.trade_currency, order.tradeCurrency,
-  ));
-}
-
-// The ledger stores the unsuffixed ticker next to its MIC, so a symbol
-// Webull already qualified must not be stored - or re-suffixed - as `IVV.AX.AX`.
-function canonicalWebullSymbol(symbol: string, listing: WebullListing): string {
-  return listing.yahooSuffix && symbol.endsWith(listing.yahooSuffix)
-    ? symbol.slice(0, -listing.yahooSuffix.length)
-    : symbol;
-}
-
-function webullProviderSymbol(symbol: string, listing: WebullListing): string {
-  return `${symbol.replace(/^([A-Z0-9]+)[ .]([A-Z])$/, "$1-$2")}${listing.yahooSuffix}`;
-}
-
-export function parseWebullOrderHistory(value: unknown): BrokerActivity[] {
-  return ordersFromResponse(value).flatMap((order): BrokerActivity[] => {
+function orderFills(value: unknown) {
+  return ordersFromResponse(value).flatMap((order) => {
     const status = stringValue(order.status).toUpperCase();
     const side = stringValue(order.side).toUpperCase();
-    const listing = orderListing(order);
-    const symbol = canonicalWebullSymbol(stringValue(order.symbol).trim().toUpperCase(), listing);
+    const symbol = stringValue(order.symbol).trim().toUpperCase();
     const quantity = Number(order.filled_quantity ?? order.filledQuantity);
     const unitPrice = Number(order.filled_price ?? order.filledPrice);
-    const date = stringValue(order.filled_time_at ?? order.filledTimeAt ?? order.place_time_at ?? order.placeTimeAt);
-    const recordId = stringValue(order.order_id ?? order.orderId ?? order.client_order_id ?? order.clientOrderId);
+    const raw = firstString(order.filled_time_at, order.filledTimeAt, order.filled_time, order.filledTime,
+      order.place_time_at, order.placeTimeAt, order.place_time);
+    const date = /^\d{10}(\d{3})?$/.test(raw) ? new Date(Number(raw) * (raw.length === 10 ? 1000 : 1)).toISOString() : raw;
+    const recordId = firstString(order.order_id, order.orderId, order.client_order_id, order.clientOrderId);
     if (status !== "FILLED" || !["BUY", "SELL"].includes(side) || !symbol || !recordId || !date) return [];
     if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) return [];
+    return [{ order, side, symbol, quantity, unitPrice, date, recordId, detail: {} as JsonObject }];
+  });
+}
+
+type Fill = ReturnType<typeof orderFills>[number];
+type Unresolved = { symbol: string; date: string; reason: string };
+
+function resolveOrders(fills: Fill[], positions: JsonObject[], unknown: Unresolved[]): BrokerActivity[] {
+  // Stable instrument IDs can join a sale to an earlier fill after the position closed.
+  // Symbol-only evidence cannot distinguish two instruments with the same ticker.
+  const byInstrument = new Map<string, JsonObject[]>(), idsByTicker = new Map<string, Set<string>>();
+  const instrumentId = (r: JsonObject) => firstString(r.instrument_id, r.instrumentId);
+  const index = (symbol: string, id: string, rows: JsonObject[]) => {
+    if (!id) return;
+    const ticker = webullSymbol(symbol);
+    if (!idsByTicker.has(ticker)) idsByTicker.set(ticker, new Set());
+    idsByTicker.get(ticker)!.add(id);
+    const key = ticker + ":" + id;
+    if (!byInstrument.has(key)) byInstrument.set(key, []);
+    byInstrument.get(key)!.push(...rows);
+  };
+  for (const { symbol, order, detail } of fills)
+    index(symbol, instrumentId(order) || instrumentId(detail), [order, detail]);
+  for (const p of positions) index(stringValue(p.symbol), instrumentId(p), [p]);
+  return fills.flatMap(({ order, detail, recordId, symbol, date, side, quantity, unitPrice }): BrokerActivity[] => {
+    const rows = [order, detail];
+    const instrument = firstString(order.instrument_type, order.instrumentType, detail.instrument_type).toUpperCase();
+    const supported = !instrument || ["EQUITY", "STOCK", "ETF", "US_STOCK", "AU_STOCK"].includes(instrument);
+    const session = firstString(order.support_trading_session, detail.support_trading_session);
+    // The extended and overnight sessions are US-specific. CORE alone cannot disambiguate a ticker.
+    if (/^(ALL|ALL_DAY|NIGHT)$/i.test(session)) rows.push({ market: "US" });
+    const id = instrumentId(order) || instrumentId(detail), ticker = webullSymbol(symbol);
+    const sameInstrument = id && byInstrument.get(ticker + ":" + id);
+    if (sameInstrument) rows.push(...sameInstrument);
+    let listing = webullSecurity(symbol, rows);
+    if (!listing && supported && (idsByTicker.get(ticker)?.size ?? 0) <= 1) {
+      const matches = positions.filter(p => webullSymbol(stringValue(p.symbol)) === ticker &&
+        (p.quantity == null || Number(p.quantity) > 0));
+      if (matches.length) listing = webullSecurity(symbol, [...rows, ...matches]);
+    }
+    if (!listing || !supported || (instrumentId(order) && instrumentId(detail) && instrumentId(order) !== instrumentId(detail))) {
+      unknown.push({ symbol, date, reason: "Webull could not verify this stock or ETF listing." });
+      return [];
+    }
+    const fee = webullOrderFee({ ...order, ...detail });
+    const tradeDate = listing.currency === "USD"
+      ? usTradeDate(date, firstString(order.trade_date, order.tradeDate, detail.trade_date, detail.tradeDate)) : date;
     return [{
-      broker: "webull",
-      brokerRecordId: recordId,
-      activityType: side === "BUY" ? "BUY" : "SELL",
-      date,
-      symbol,
-      exchangeMic: listing.exchangeMic,
-      quoteCcy: listing.currency,
-      instrumentType: "EQUITY",
-      quoteMode: "MARKET",
-      providerId: "YAHOO",
-      providerSymbol: webullProviderSymbol(symbol, listing),
-      quantity,
-      unitPrice,
-      fee: 0,
-      tax: 0,
-      currency: listing.currency,
+      broker: "webull", brokerRecordId: recordId, activityType: side === "BUY" ? "BUY" : "SELL",
+      date: tradeDate, ...listing, quantity, unitPrice, fee: fee.total, tax: 0,
       comment: `Webull order ${recordId}`,
-      importRevision: listing.importRevision,
+      importRevision: listing.currency === "AUD" ? WEBULL_ASX_REVISION : WEBULL_US_REVISION,
       metadata: {
-        webullStatus: status,
-        webullSide: side,
-        webullClientOrderId: stringValue(order.client_order_id ?? order.clientOrderId),
+        webullStatus: "FILLED", webullSide: side,
+        ...(tradeDate !== date && { webullFilledAt: date }),
+        webullClientOrderId: firstString(order.client_order_id, order.clientOrderId),
+        webullFeeBreakdown: fee.breakdown,
       },
     }];
   });
+}
+
+export function parseWebullOrderHistory(value: unknown, positions: JsonObject[] = []): BrokerActivity[] {
+  return resolveOrders(orderFills(value), positions, []);
 }
 
 function numberOrZero(value: unknown): number {
@@ -392,18 +393,18 @@ export function webullOrderFee(order: JsonObject): { total: number; breakdown: R
     const type = stringValue(fee?.type).trim().toUpperCase() || "OTHER";
     const value = numberOrZero(fee?.actual_value ?? fee?.actualValue);
     if (value <= 0 || type.includes("COMMISSION")) continue;
-    breakdown[type] = (breakdown[type] ?? 0) + value;
+    breakdown[type] = new Decimal(breakdown[type] ?? 0).plus(value).toNumber();
   }
-  return { total: Object.values(breakdown).reduce((total, value) => total + value, 0), breakdown };
+  return { total: Object.values(breakdown).reduce((total, value) => total.plus(value), new Decimal(0)).toNumber(), breakdown };
 }
 
-async function enrichWithOrderDetail(
+async function fetchOrderDetail(
   network: NetworkClient,
   credentials: WebullCredentials & { accessToken: string; accountId: string },
-  activity: BrokerActivity,
-): Promise<BrokerActivity> {
-  const clientOrderId = stringValue(activity.metadata?.webullClientOrderId);
-  if (!clientOrderId) throw new Error(`Webull order ${activity.brokerRecordId} is missing its client order ID.`);
+  fill: Fill,
+): Promise<JsonObject> {
+  const clientOrderId = firstString(fill.order.client_order_id, fill.order.clientOrderId);
+  if (!clientOrderId) throw new Error(`Webull order ${fill.recordId} is missing its client order ID.`);
   const query = { account_id: credentials.accountId, client_order_id: clientOrderId };
   const response = await requestWithLegacyFallback(network, credentials, {
     path: "/trading/orders/get",
@@ -411,56 +412,57 @@ async function enrichWithOrderDetail(
     query,
     accessToken: credentials.accessToken,
   }, "/openapi/trade/order/detail");
-  requireSuccess(response, `order detail request for ${activity.symbol}`);
+  requireSuccess(response, `order detail request for ${fill.symbol}`);
   const detail = ordersFromResponse(parseJson(response)).find((order) =>
-    stringValue(order.order_id ?? order.orderId) === activity.brokerRecordId,
+    stringValue(order.order_id ?? order.orderId) === fill.recordId,
   );
-  if (!detail) throw new Error(`Webull did not return details for order ${activity.brokerRecordId}.`);
-  const fee = webullOrderFee(detail);
-  return {
-    ...activity,
-    fee: fee.total,
-    metadata: { ...activity.metadata, webullFeeBreakdown: fee.breakdown },
-  };
+  if (!detail) throw new Error(`Webull did not return details for order ${fill.recordId}.`);
+  return detail;
 }
 
-async function fetchWebullOrderActivities(
-  network: NetworkClient,
-  credentials: WebullCredentials & { accessToken: string; accountId: string },
-): Promise<BrokerActivity[]> {
-  const all: BrokerActivity[] = [];
+async function fetchWebullFills(network: NetworkClient, credentials: WebullAccess): Promise<Fill[]> {
+  const all: Fill[] = [];
   let cursor = "";
+  let pagination = false;
+  const start = sixMonthsAgo();
+  let legacy = false;
   for (let page = 0; page < 20; page += 1) {
     if (page > 0) await delay(ORDER_QUERY_INTERVAL_MS);
-    const query: Record<string, string> = {
-      account_id: credentials.accountId,
-      start_date: sixMonthsAgo(),
-      page_size: "100",
+    const requestPage = () => {
+      const query: Record<string, string> = { account_id: credentials.accountId };
+      if (legacy) Object.assign(query, { start_date: start, page_size: "100" });
+      else query.start_time = start + "T00:00:00.000Z";
+      if (cursor) query[pagination ? "pagination_key" : "last_client_order_id"] = cursor;
+      return requestWithLegacyFallback(network, credentials, {
+        path: "/trading/orders/historical-orders/list", method: "GET", query,
+        accessToken: credentials.accessToken,
+      }, "/openapi/trade/order/history");
     };
-    if (cursor) query.last_client_order_id = cursor;
-    const response = await requestWithLegacyFallback(network, credentials, {
-      path: "/trading/orders/historical-orders/list",
-      method: "GET",
-      query,
-      accessToken: credentials.accessToken,
-    }, "/openapi/trade/order/history");
+    let response = await requestPage();
+    if (!page && ([400, 422].includes(response.status) || (response.status === 417 && /start_time|start_date/i.test(response.body)))) {
+      legacy = true;
+      await delay(ORDER_QUERY_INTERVAL_MS);
+      response = await requestPage();
+    }
     requireSuccess(response, "order history request");
     const json = parseJson(response);
     const data = unwrapData(json);
     const groups = Array.isArray(data) ? data : [];
-    all.push(...parseWebullOrderHistory(json));
-    if (groups.length < 100) break;
+    all.push(...orderFills(json));
+    const key = firstString(asObject(json)?.pagination_key, asObject(json)?.paginationKey);
+    if (!key && (pagination || groups.length < 100)) break;
+    pagination = !!key;
+    if (!key) legacy = true;
     const lastGroup = asObject(groups.at(-1));
-    const nextCursor = stringValue(lastGroup?.client_order_id ?? lastGroup?.clientOrderId);
+    const nextCursor = key || firstString(lastGroup?.client_order_id, lastGroup?.clientOrderId);
     if (!nextCursor || nextCursor === cursor) break;
     cursor = nextCursor;
   }
-  const enriched: BrokerActivity[] = [];
-  for (const activity of all) {
-    if (enriched.length > 0) await delay(ORDER_QUERY_INTERVAL_MS);
-    enriched.push(await enrichWithOrderDetail(network, credentials, activity));
+  for (const [i, fill] of all.entries()) {
+    if (i > 0) await delay(ORDER_QUERY_INTERVAL_MS);
+    fill.detail = await fetchOrderDetail(network, credentials, fill);
   }
-  return enriched;
+  return all;
 }
 
 const CASH_ACTIVITY_PATH = "/trading/activities/cash-activities/list";
@@ -574,7 +576,7 @@ function currencyConversionPair(
         destinationCurrency,
         sourceAmount: String(sourceAmount),
         destinationAmount: String(destinationAmount),
-        impliedRate: String(destinationAmount / sourceAmount),
+        impliedRate: new Decimal(destinationAmount).div(sourceAmount).toFixed(),
         rateSource: "implied_from_webull_activity",
       },
     },
@@ -614,15 +616,16 @@ function cashActivityFromRow(row: JsonObject): BrokerActivity[] {
   const conversion = currencyConversionPair(row, recordId, date, description);
   if (conversion) return conversion;
 
+  // The trade posting already moves cash by the fill value and fees.
+  if (/^(BUY|SELL|TRADE_SETTLEMENT|STOCK_BUY|STOCK_SELL)$/i.test(rawType)) return [];
   const amount = firstNumber(row.amount, row.net_amount, row.netAmount, row.value);
   if (amount === undefined || amount === 0) return [];
   const haystack = `${rawType} ${subType} ${description}`.replaceAll("_", " ").toLowerCase();
   const activityType = cashActivityType(haystack, amount);
-  const listing = webullListing(firstString(row.currency, row.currency_code, row.currencyCode));
-  const currency = listing.currency;
-  const symbol = activityType === "DIVIDEND"
-    ? canonicalWebullSymbol(firstString(row.symbol, row.ticker).toUpperCase(), listing)
-    : "";
+  const raw = activityType === "DIVIDEND" ? firstString(row.symbol, row.ticker) : "";
+  const listing = webullSecurity(raw, [row]);
+  const currency = listing?.currency || firstString(row.currency, row.currency_code, row.currencyCode).toUpperCase();
+  const symbol = listing?.symbol || "";
   const internal = activityType === "TRANSFER_IN" || activityType === "TRANSFER_OUT";
 
   return [{
@@ -631,19 +634,14 @@ function cashActivityFromRow(row: JsonObject): BrokerActivity[] {
     activityType,
     date,
     symbol,
-    symbolName: description || undefined,
-    exchangeMic: symbol ? listing.exchangeMic : undefined,
-    quoteCcy: currency,
-    quoteMode: symbol ? "MARKET" : undefined,
-    providerId: symbol ? "YAHOO" : undefined,
-    providerSymbol: symbol ? webullProviderSymbol(symbol, listing) : undefined,
+    ...listing,
     amount: Math.abs(amount),
     currency,
     comment: description || `Webull ${activityType.toLowerCase().replaceAll("_", " ")}`,
     metadata: {
       webullActivityType: rawType || undefined,
       webullActivityStatus: status || undefined,
-      ...(internal ? { flow: { is_external: false } } : {}),
+      ...(internal ? { flow: { is_external: false }, fx: { rateSource: "single_leg" } } : {}),
     },
   }];
 }
@@ -730,13 +728,70 @@ export interface WebullAudit {
 export interface WebullReport {
   activities: BrokerActivity[];
   audit: WebullAudit;
+  unknown: Unresolved[];
+}
+
+export async function fetchWebullPositions(network: NetworkClient, credentials: WebullAccess): Promise<JsonObject[]> {
+  const response = await signedRequest(network, credentials, {
+    path: "/trading/assets/positions/list", method: "GET",
+    query: { account_id: credentials.accountId }, accessToken: credentials.accessToken,
+  });
+  requireSuccess(response, "account positions");
+  const list = unwrapData(parseJson(response));
+  if (!Array.isArray(list) || list.some(item => !asObject(item))) throw Error("Invalid Webull positions.");
+  return list;
+}
+
+// The AU stock directory is US-only. Query it after resolving currency, never to infer currency.
+async function addUsProfiles(network: NetworkClient, credentials: WebullAccess, activities: BrokerActivity[]) {
+  const symbols = [...new Set(activities.filter(a => a.currency === "USD" && a.symbol).map(a => a.symbol))];
+  const profiles = new Map<string, JsonObject>();
+  for (let i = 0; i < symbols.length; i += 100) {
+    const query: Record<string, string> = { category: "US_STOCK", symbols: symbols.slice(i, i + 100).join(",") };
+    for (let page = 0; page < 20; page++) {
+      const response = await signedRequest(network, credentials, {
+        path: "/trading/instruments/stocks/profiles/list", method: "GET", query, accessToken: credentials.accessToken,
+      });
+      requireSuccess(response, "stock profiles");
+      const json = parseJson(response);
+      const data = unwrapData(json);
+      if (!Array.isArray(data)) throw Error("Invalid Webull profiles.");
+      for (const row of data) {
+        if (row?.category && row.category !== "US_STOCK") continue;
+        if (row?.symbol && row.currency === "USD") profiles.set(webullSymbol(row.symbol), row);
+      }
+      const next = stringValue(asObject(json)?.pagination_key);
+      if (!next || next === query.pagination_key) break;
+      query.pagination_key = next;
+    }
+  }
+  for (const a of activities) {
+    const profile = profiles.get(a.symbol);
+    if (profile && a.currency === "USD") applyWebullProfile(a, profile);
+  }
+}
+
+// Balance totals and currency subtotals belong to the same response. Infer a
+// reconciliation mark only when AUD and USD fully explain both totals to cents.
+// This rounded observation is neither a conversion fill nor a market close.
+function balanceRate(cash: Record<string, string>, market: Record<string, string>, cashTotal: string, securities: string) {
+  if (!cash.USD || Object.keys(cash).some(c => !["AUD", "USD"].includes(c) || market[c] == null)) return;
+  const parts = [
+    { usd: new Decimal(cash.USD), aud: new Decimal(cashTotal).minus(cash.AUD ?? 0) },
+    { usd: new Decimal(market.USD), aud: new Decimal(securities).minus(market.AUD ?? 0) },
+  ];
+  const largest = parts[0].usd.abs().gt(parts[1].usd.abs()) ? parts[0] : parts[1];
+  if (largest.usd.isZero()) return;
+  const rate = largest.aud.div(largest.usd);
+  if (rate.gt(0) && parts.every(p => p.usd.mul(rate).minus(p.aud).abs().lte("0.02"))) return rate.toFixed();
 }
 
 /** The AU position feed supplies a last price without a market timestamp. Date
  * this observation when the broker answers, never backdate it to a market close. */
 export async function fetchWebullAccountValue(
   network: NetworkClient,
-  credentials: WebullCredentials & { accessToken: string; accountId: string },
+  credentials: WebullAccess,
+  positionRows?: JsonObject[],
 ) {
   const get = (path: string, query: Record<string, string>) =>
     signedRequest(network, credentials, {
@@ -747,10 +802,8 @@ export async function fetchWebullAccountValue(
     });
   const balance = await get("/trading/assets/balances/get", { total_asset_currency: "AUD" });
   requireSuccess(balance, "account balance");
-  const positionResponse = await get("/trading/assets/positions/list", {});
-  requireSuccess(positionResponse, "account positions");
+  const list = positionRows ?? await fetchWebullPositions(network, credentials);
   const b = asObject(unwrapData(parseJson(balance)));
-  const list = unwrapData(parseJson(positionResponse));
   if (b?.total_asset_currency !== "AUD" || !Array.isArray(b.account_currency_assets) || !Array.isArray(list))
     throw Error("Webull returned an incomplete account valuation.");
   const numeric = (v: unknown) => {
@@ -762,12 +815,13 @@ export async function fetchWebullAccountValue(
     if (typeof v !== "string" || !/^[A-Z]{3}$/.test(v)) throw Error("Webull valuation currency is missing.");
     return v;
   };
-  const cash: Record<string, string> = {};
+  const cash: Record<string, string> = {}, market: Record<string, string> = {};
   for (const item of b.account_currency_assets) {
     const row = asObject(item),
       c = currencyCode(row?.currency);
     if (Object.hasOwn(cash, c)) throw Error("Webull returned more than one cash balance for a currency.");
     cash[c] = numeric(row?.cash_balance);
+    if (row?.market_value != null) market[c] = numeric(row.market_value);
   }
   if (!Object.keys(cash).length) throw Error("Webull returned no currency balances.");
   const positions = list.map((item) => {
@@ -775,12 +829,13 @@ export async function fetchWebullAccountValue(
     if (!row || typeof row.symbol !== "string" || !row.symbol.trim())
       throw Error("Webull position symbol is missing.");
     return {
-      symbol: row.symbol,
+      symbol: webullSymbol(row.symbol),
       currency: currencyCode(row.currency),
       quantity: numeric(row.quantity),
       price: row.last_price == null ? null : numeric(row.last_price),
     };
   });
+  const cashTotal = numeric(b.total_cash_balance), securities = numeric(b.total_market_value);
   const serverTime = Date.parse(balance.headers?.date || "");
   const captured = Number.isFinite(serverTime) ? new Date(serverTime) : new Date();
   return {
@@ -789,8 +844,8 @@ export async function fetchWebullAccountValue(
     date: new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Brisbane" }).format(captured),
     observedAt: captured.toISOString(),
     cash,
-    cashTotal: numeric(b.total_cash_balance),
-    securities: numeric(b.total_market_value),
+    cashTotal, securities,
+    observedUsdAud: balanceRate(cash, market, cashTotal, securities),
     unrealized: b.total_unrealized_profit_loss == null ? null : numeric(b.total_unrealized_profit_loss),
     positions,
   };
@@ -798,11 +853,23 @@ export async function fetchWebullAccountValue(
 
 export async function fetchWebullReport(
   network: NetworkClient,
-  credentials: WebullCredentials & { accessToken: string; accountId: string },
+  credentials: WebullAccess,
+  positionRows?: JsonObject[],
 ): Promise<WebullReport> {
-  const orders = await fetchWebullOrderActivities(network, credentials);
-  const cash = await fetchWebullCashActivities(network, credentials);
+  const fills = await fetchWebullFills(network, credentials);
   const warnings: string[] = [];
+  const unknown: Unresolved[] = [];
+  if (!positionRows && fills.some(f => !webullSecurity(f.symbol, [f.order, f.detail]))) {
+    positionRows = await fetchWebullPositions(network, credentials).catch(() => []);
+  }
+  const orders = resolveOrders(fills, positionRows ?? [], unknown);
+  const cash = await fetchWebullCashActivities(network, credentials);
+  const activities = [...orders, ...cash.activities];
+  try {
+    await addUsProfiles(network, credentials, activities);
+  } catch {
+    warnings.push("Webull did not provide US security profiles.");
+  }
   if (!cash.available) {
     warnings.push(
       "Webull OpenAPI did not provide cash activity records for this account.",
@@ -813,7 +880,7 @@ export async function fetchWebullReport(
     );
   }
   return {
-    activities: [...orders, ...cash.activities],
+    activities, unknown,
     audit: {
       orders: orders.length,
       cashActivities: cash.activities.length,

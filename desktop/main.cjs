@@ -52,6 +52,7 @@ const { computeDisplayState, normalizeUserScale, USER_SCALE_LIMITS } = require("
 const {
   batch,
   parseWebullCsv,
+  completeWebullListings,
   detailedIbkr,
   compareStatement,
   createCustomAccount,
@@ -826,6 +827,8 @@ const handlers = {
       }
       diagnostics.stage("parse");
       report = broker === "ibkr" ? detailedIbkr(text) : parseWebullCsv(text);
+      if (broker === "webull" && args.source !== "sample" && marketAutoUpdate())
+        await completeWebullListings(report, network.request);
     }
     if(binding && broker==="ibkr" && report.brokerAccountId!==binding.remoteId) throw Error(tMain("err.ibkrAccountMismatch"));
     if (db !== book) throw Error(tMain("err.bookSwitchedResync"));

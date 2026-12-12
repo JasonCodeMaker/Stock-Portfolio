@@ -52,6 +52,20 @@ describe("Flex report activities", () => {
     ]);
   });
 
+  it("uses gross FX proceeds or the execution price before net cash and never charges commission twice", () => {
+    const parse = (fields: string) => parseIbkrFlexReport(`<FlexStatement baseCurrency="AUD"><Trades>
+      <Trade currency="AUD" assetCategory="CASH" symbol="USD.AUD" tradeDate="20261123" buySell="BUY"
+        quantity="100" ibCommissionCurrency="AUD" ibCommission="-1" netCash="-152" tradeID="fx" ${fields} />
+      </Trades></FlexStatement>`).activities;
+    for (const fields of ['proceeds="-151" tradePrice="1.50"', 'tradeMoney="151"', 'tradePrice="1.51"']) {
+      const [received, paid] = parse(fields);
+      expect(received).toMatchObject({ amount: 100, currency: "USD" });
+      expect(paid).toMatchObject({ amount: 151, currency: "AUD", fee: 1 });
+      expect(paid.metadata?.fx).toMatchObject({ impliedRate: "0.66225165562913907285" });
+    }
+    expect(() => parse("")).toThrow(/proceeds/);
+  });
+
   it("classifies dividend withholding as tax before matching the dividend text", () => {
     const taxXml = `<FlexQueryResponse><FlexStatements><FlexStatement accountId="U1"><CashTransactions>
       <CashTransaction accountId="U1" currency="USD" type="Dividends" description="ORCL CASH DIVIDEND USD 0.50000000 PER SHARE - US TAX" symbol="ORCL" dateTime="20260829" amount="-0.15" transactionID="WT1" />

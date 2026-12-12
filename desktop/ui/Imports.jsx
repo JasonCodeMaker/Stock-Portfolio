@@ -9,7 +9,7 @@ import { HoldingEditor, PriceRangeHint, SecurityFields, listingLabel, marketName
 import { BrokerResult } from "./ImportPreview";
 import { CustomCsvImport } from "./CustomCsvImport";
 import { CustomManualEntry } from "./CustomManualEntry";
-import { useRowKeys } from "./Shell";
+import { Detail, useRowKeys } from "./Shell";
 import { quantityGaps } from "./importsLayout.js";
 import { accountBroker, accountConnection, accountTitle, brokerNames, lastBatches, syncTargets } from "./accountConnections.js";
 import { api, num, fmt, types, Empty, Modal } from "./common";
@@ -996,10 +996,11 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
               <select
                 value={form.type}
                 onChange={(e) =>
-                  setForm({ ...form, type: e.target.value, assetId: "", symbol: "", mic: "", linkDividend: false })
+                  setForm({ ...form, type: e.target.value, assetId: "", symbol: "", mic: "", linkDividend: false,
+                    ...(e.target.value === "FX_CONVERSION" ? { currency: "AUD", toCurrency: "USD", amount: "", toAmount: "", fee: "" } : {}) })
                 }
               >
-                {Object.keys(types).map((k) => (
+                {[...Object.keys(types), "FX_CONVERSION"].map((k) => (
                   <option key={k} value={k}>
                     {typeLabel(k)}
                   </option>
@@ -1021,14 +1022,19 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
               ...(["BUY", "SELL"].includes(form.type) ||
               (form.type === "DIVIDEND" && (form.linkDividend || form.symbol))
                 ? []
-                : [["currency", t("imports.field.currency"), "text"]]),
+                : [["currency", t(form.type === "FX_CONVERSION" ? "custom.fromCurrency" : "imports.field.currency"), "text"]]),
               ...(["BUY", "SELL"].includes(form.type)
                 ? [
                     ["quantity", t("imports.field.qty"), "number"],
                     ["price", t("imports.field.price"), "number"],
                     ["fee", t("imports.field.fee"), "number"],
                   ]
-                : [["amount", t("imports.field.amount"), "number"]]),
+                : form.type === "FX_CONVERSION" ? [
+                    ["amount", t("custom.soldAmount"), "number"],
+                    ["toCurrency", t("custom.toCurrency"), "text"],
+                    ["toAmount", t("custom.toAmount"), "number"],
+                    ["fee", t("imports.field.fee"), "number"],
+                  ] : [["amount", t("imports.field.amount"), "number"]]),
               ...(form.type.startsWith("TRANSFER") ? [["group", t("imports.field.transferGroup"), "text"]] : []),
               ["reference", t("custom.optionalReference"), "text"],
               ["note", t("imports.field.note"), "text"],
@@ -1043,6 +1049,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
                 />
               </F>
             ))}
+            {form.type === "FX_CONVERSION" && <p className="cap">{t("imports.fxAmounts")}</p>}
             {["BUY", "SELL"].includes(form.type) && (
               <PriceRangeHint
                 symbol={form.symbol}
@@ -1405,7 +1412,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       </div>
 
       {amend && (
-        <Modal title={t("imports.amendModalTitle")} close={() => setAmend(null)}>
+        <Detail title={t("imports.amendModalTitle")} onClose={() => setAmend(null)}>
           <div className="imp">
             <div className="dl">
               <div>
@@ -1483,7 +1490,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
               </button>
             </div>
           </div>
-        </Modal>
+        </Detail>
       )}
 
       {deleteTarget && (

@@ -58,6 +58,16 @@ describe("broker result card", () => {
     expect(html).not.toContain("没有新变化");
   });
 
+  it("explains how to reconcile missing FX and incomplete US profiles", () => {
+    const html = render({ ...ibkr, broker: "webull", account: "demo-webull", rows: [{ ...buy(1), mic: "XNAS", kind: "ETF" }],
+      webullFxCheck: true, webullProfileCheck: true });
+    expect(html).toContain("XNAS · ETF");
+    expect(html).toContain("换汇");
+    expect(html).toContain("实际金额");
+    expect(html).toContain("交易所");
+    expect(render(ibkr)).not.toContain("换汇");
+  });
+
   it("says the broker records are being read while the preview loads", () => {
     expect(render({ broker: "ibkr", loading: true })).toContain("正在读取券商记录…");
   });

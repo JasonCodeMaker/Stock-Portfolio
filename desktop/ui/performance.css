@@ -121,17 +121,6 @@
   max-height: 245px;
   margin-bottom: 12px;
 }
-/* At 16:9 the daily table is the inspector's only content, so it takes the inspector's height. */
-[data-aspect="16:9"] .insp .review-daily .table-scroll {
-  max-height: calc(100vh - 120px);
-}
-/* A narrow inspector tightens the cells so the five columns fit beside the page. */
-@container (max-width: 440px) {
-  .review-daily .table-scroll :is(th, td) {
-    padding-inline: 4px;
-    font-size: 12px;
-  }
-}
 .review-daily th {
   white-space: normal;
 }

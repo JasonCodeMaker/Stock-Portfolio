@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangeGrid, gridColumns, inspectorMode, inspectorWidth, mainChartHeight, PAGE_MIN_WIDTH, shellTier, stepRow } from "../../ui/layout.js";
+import { arrangeGrid, gridColumns, mainChartHeight, shellTier, stepRow } from "../../ui/layout.js";
 
 describe("table row keys", () => {
   const rows = ["AAPL", "IVV", "A200"];
@@ -107,26 +107,5 @@ describe("content grid", () => {
       template: "minmax(0,2.2fr) minmax(0,1fr)",
       columns: [["map"], ["target"]],
     });
-  });
-});
-
-describe("inspector placement", () => {
-  it("keeps DESIGN's inspector width, 380 to 520 px at 26% of the viewport", () => {
-    expect(inspectorWidth(1024)).toBe(380);
-    expect(inspectorWidth(1600)).toBe(416);
-    expect(inspectorWidth(2400)).toBe(520);
-  });
-
-  it("docks beside the page only while the page keeps the work area of the smallest window", () => {
-    expect(PAGE_MIN_WIDTH).toBe(1024 - 64);
-    // CSS viewports of 1024x650 and 1280x720 windows (compact), 1366x768 and 1440x900 (regular): a sheet.
-    expect(inspectorMode(1024, "compact")).toBe("sheet");
-    expect(inspectorMode(1280, "compact")).toBe("sheet");
-    expect(inspectorMode(1366, "regular")).toBe("sheet");
-    expect(inspectorMode(1440, "regular")).toBe("sheet");
-    // 1920x1080 renders the 1600x900 canvas: docked, the page keeps 986 px.
-    expect(inspectorMode(1600, "regular")).toBe("dock");
-    expect(1600 - 198 - inspectorWidth(1600)).toBeGreaterThanOrEqual(PAGE_MIN_WIDTH);
-    expect(inspectorMode(1800, "wide")).toBe("dock");
   });
 });

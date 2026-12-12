@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import type { NetworkClient, NetworkRequest, NetworkResponse } from "../networkTypes";
 import type { BrokerActivity } from "./types";
 
@@ -114,11 +115,16 @@ function fxConversion(row: Record<string, string>, accountBase?: string): Broker
   if (!isExecution(row)) return [];
   const currencies = row.symbol?.trim().toUpperCase().split(/[./]/).filter(Boolean);
   const quantity = numberValue(row.quantity);
-  // IBKR CASH executions, including AutoFX, normally report netCash="0" and
-  // put the exchanged quote amount in proceeds. A nullish fallback from
-  // netCash therefore drops valid conversions.
-  const quoteCash = firstNonZeroSigned(row.proceeds, row.tradeMoney, row.netCash);
-  if (!currencies || currencies.length !== 2 || !quantity || !quoteCash || !row.buySell) {
+  // CASH netCash may be zero (AutoFX) or include commission/tax. Each fee is
+  // posted below, so only a fee-free net figure can substitute for gross proceeds.
+  const fee = numberValue(row.ibCommission);
+  const tax = numberValue(row.taxes);
+  const price = positiveDecimal(row.tradePrice);
+  const quoteCash = firstNonZeroSigned(row.proceeds, row.tradeMoney)
+    ?? (quantity && price ? new Decimal(quantity).mul(price).toNumber() : undefined)
+    ?? (!fee && !tax ? firstNonZeroSigned(row.netCash) : undefined);
+  if (!currencies || currencies.length !== 2 || currencies[0] === currencies[1] ||
+      !quantity || !quoteCash || !/^(BUY|SELL|B|S)$/i.test(row.buySell || "")) {
     throw new Error("IBKR CASH execution is missing its currency pair, side, quantity, or proceeds. Add Trades → Executions with all fields to the Flex Query.");
   }
 
@@ -132,9 +138,7 @@ function fxConversion(row: Record<string, string>, accountBase?: string): Broker
     row.accountId, row.dateTime, row.symbol, row.quantity, row.proceeds, row.tradePrice,
   ]);
   const sourceGroupId = `ibkr-fx:${recordId}`;
-  const fee = numberValue(row.ibCommission);
   const feeCurrency = (row.ibCommissionCurrency || row.currency)?.toUpperCase();
-  const tax = numberValue(row.taxes);
   const taxCurrency = (row.taxCurrency || row.currency)?.toUpperCase();
   const timing = executionTiming(row);
   const metadata = {
@@ -146,7 +150,7 @@ function fxConversion(row: Record<string, string>, accountBase?: string): Broker
       destinationCurrency,
       sourceAmount: String(sourceAmount),
       destinationAmount: String(destinationAmount),
-      impliedRate: String(destinationAmount / sourceAmount),
+      impliedRate: new Decimal(destinationAmount).div(sourceAmount).toFixed(),
       rateSource: "implied_from_ibkr_flex",
     },
   };

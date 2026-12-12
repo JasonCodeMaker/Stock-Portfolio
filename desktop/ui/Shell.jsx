@@ -1,10 +1,11 @@
 // Adaptive app shell (spec §2.2, §3): sidebar, fixed page head, scrolling content area, content grid,
-// inspector (docked or a sheet over the page), and the main chart height. Layout rules live in layout.js.
+// docked inspector or dialog, and the main chart height. Layout rules live in layout.js.
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Gauge, X } from "lucide-react";
+import { Gauge } from "lucide-react";
 import { Icon } from "./icons";
-import { arrangeGrid, inspectorMode, mainChartHeight, shellTier, stepRow } from "./layout.js";
+import { Modal } from "./common";
+import { arrangeGrid, mainChartHeight, shellTier, stepRow } from "./layout.js";
 import { tMain, useI18n } from "./i18n.jsx";
 
 // Keep the analysis pages above the maintenance pages in the sidebar.
@@ -28,23 +29,17 @@ const pageIds = [
   ["imports", "settings"],
 ];
 
-const ShellContext = createContext({ aspect: "16:9", tier: "regular", short: false, inspector: "sheet", cols: 1, shell: null });
+const ShellContext = createContext({ aspect: "16:9", tier: "regular", short: false, cols: 1, shell: null });
 export const useShell = () => useContext(ShellContext);
 
-const viewport = () => ({ ...shellTier(innerWidth, innerHeight), width: innerWidth });
-
 function useViewportTier(aspect) {
-  const [view, setView] = useState(viewport);
+  const [view, setView] = useState(() => shellTier(innerWidth, innerHeight));
   const tier = aspect === "21:9" ? "wide" : view.tier === "compact" ? "compact" : "regular";
-  // 21:9 always has room to dock; 16:9 docks when the page keeps its minimum width beside the inspector.
-  const inspector = aspect === "21:9" ? "dock" : inspectorMode(view.width, tier);
   useLayoutEffect(() => {
     const update = () =>
       setView((old) => {
-        const next = viewport();
-        const same = next.tier === old.tier && next.short === old.short &&
-          inspectorMode(next.width, next.tier) === inspectorMode(old.width, old.tier);
-        return same ? old : next;
+        const next = shellTier(innerWidth, innerHeight);
+        return next.tier === old.tier && next.short === old.short ? old : next;
       });
     addEventListener("resize", update);
     return () => removeEventListener("resize", update);
@@ -54,7 +49,7 @@ function useViewportTier(aspect) {
     document.documentElement.dataset.tier = tier;
     document.documentElement.dataset.short = view.short ? "1" : "0";
   }, [tier, view.short]);
-  return { tier, short: view.short, inspector };
+  return { tier, short: view.short };
 }
 
 export function Shell({ aspect, page, onPage, ledger, onLedger, sideExtra, titleExtra, filters, children }) {
@@ -165,53 +160,43 @@ export function Grid({ layout, panels }) {
   );
 }
 
-// Read-only detail you read against the page goes in the inspector (DESIGN Inspector-or-Dialog): docked
-// beside the page when the page keeps its minimum width, otherwise a sheet over the right of the page that
-// leaves the figure in view. Forms and confirmations use Modal directly at every tier.
-// `dock` is a page's own inspector slot at 21:9 (null until it mounts). `follow` keeps focus in the list
-// whose selection the inspector follows; otherwise focus moves to the inspector and comes back on close.
-export function Detail({ title, onClose, dock, follow = false, children }) {
-  const { aspect, shell, inspector } = useShell();
-  const own = aspect === "21:9" && dock !== undefined;
-  if (own && dock === null) return null;
-  const target = own ? dock : shell;
-  if (!target) return null;
-  return createPortal(
-    <Inspector title={title} onClose={onClose} sheet={!own && inspector === "sheet"} follow={follow}>
+// A detail you look at beside the page: docked inspector in the wide tier, a dialog otherwise.
+// Forms and confirmations use Modal directly at every tier.
+export function Detail({ title, onClose, wide, dock, children }) {
+  const { aspect, shell } = useShell();
+  const target = dock === undefined ? shell : dock;
+  if (aspect === "21:9" && dock === null) return null;
+  if (aspect === "21:9" && target)
+    return createPortal(
+      <Inspector title={title} onClose={onClose}>
+        {children}
+      </Inspector>,
+      target,
+    );
+  return (
+    <Modal title={title} close={onClose} wide={wide}>
       {children}
-    </Inspector>,
-    target,
+    </Modal>
   );
 }
 
-function Inspector({ title, onClose, sheet, follow, children }) {
-  const close = useRef(onClose),
-    ref = useRef(null),
-    heading = useRef(null);
+function Inspector({ title, onClose, children }) {
+  const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const onKey = (e) => {
-      // A dialog or a definition popover above the inspector takes Esc first.
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open], :popover-open")) close.current();
+      // A dialog above the inspector takes Esc first.
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) close.current();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
-  useLayoutEffect(() => {
-    const opener = document.activeElement;
-    if (!follow) heading.current.focus({ preventScroll: true });
-    return () => {
-      // Closing hands focus back to whatever opened the inspector, unless the reader has moved on.
-      const lost = document.activeElement === document.body || ref.current?.contains(document.activeElement);
-      if (lost && opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
-    };
-  }, []);
   return (
-    <aside className={"insp" + (sheet ? " sheet" : "")} aria-label={title} ref={ref}>
+    <aside className="insp" aria-label={title}>
       <header>
-        <h2 tabIndex={-1} ref={heading}>{title}</h2>
+        <h2>{title}</h2>
         <button type="button" className="btn" aria-label={tMain("app.close")} onClick={onClose}>
-          <X size={16} aria-hidden="true" />
+          ✕
         </button>
       </header>
       {children}

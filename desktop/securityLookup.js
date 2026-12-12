@@ -68,6 +68,18 @@ function chartCandidate(meta) {
   };
 }
 
+// Broker imports already know the currency. Never use a fuzzy search hit to
+// change the security or to choose between same-symbol ASX and US listings.
+export async function lookupUsListing(symbol, request) {
+  const ticker = toYahooSymbol(symbol, "US");
+  if (!/^[A-Z0-9][A-Z0-9-]{0,15}$/.test(ticker)) return null;
+  const data = await fetchJson(request, `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?range=5d&interval=1d`);
+  const meta = data?.chart?.result?.[0]?.meta;
+  if (meta?.symbol !== ticker || meta.currency !== "USD") return null;
+  const candidate = chartCandidate(meta);
+  return candidate?.market === "US" ? candidate : null;
+}
+
 function searchCandidate(quote) {
   if (!quote || !VALID_KINDS.has(quote.quoteType)) return null;
   const info = EXCHANGES[quote.exchange];
