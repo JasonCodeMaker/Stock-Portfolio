@@ -20,6 +20,7 @@ const pages = [
   ["allocation", "配置分析"],
   ["holdings", "持仓"],
   ["macro", "宏观分析"],
+  ["earnings", "财报日历"],
   ["imports", "导入与对账"],
   ["settings", "设置"],
 ];
@@ -303,6 +304,40 @@ async function verifyHoldingLink(p) {
   await p.getByRole("dialog", { name: "AAPL", exact: true }).waitFor();
   assert.equal(await button(p, "账户范围 · IBKR").count(), 1);
   assert.equal(await p.getByLabel("估值日").inputValue(), "2025-12-31");
+}
+
+async function verifyEarnings(p) {
+  await open(p, "财报日历");
+  await p.getByText("模拟日期").waitFor();
+  assert.equal(await p.getByLabel("估值日").count(), 0);
+  await p.locator(".ec-event").filter({ hasText: "AAPL" }).first().click();
+  await p.locator(".insp").getByText("Apple", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".insp").waitFor({ state: "hidden" });
+  const month = p.locator(".ec-toolbar h2");
+  const original = await month.innerText();
+  await button(p, "下个月").click();
+  const next = await month.innerText();
+  assert.notEqual(next, original);
+  await open(p, "持仓");
+  assert.equal(await p.getByLabel("估值日").inputValue(), "2026-10-27");
+  await open(p, "财报日历");
+  assert.equal(await month.innerText(), next);
+  await button(p, "今天").click();
+  assert.equal(await month.innerText(), original);
+  await button(p, "账户范围 · 全部账户").click();
+  const scope = p.getByRole("dialog", { name: "账户范围", exact: true });
+  await scope.getByLabel("Webull Australia").uncheck();
+  await button(scope, "应用").click();
+  await button(p, "账户范围 · IBKR").waitFor();
+  await p.locator(".ec-event").filter({ hasText: "AAPL" }).first().waitFor();
+  assert.equal(await p.locator(".ec-event").filter({ hasText: "BHP" }).count(), 0);
+  await button(p, "账户范围 · IBKR").click();
+  await scope.getByLabel("Webull Australia").check();
+  await button(scope, "应用").click();
+  await p.locator(".ec-event").filter({ hasText: "BHP" }).first().waitFor();
+  await button(p, "刷新").click();
+  await open(p, "总览");
 }
 
 async function verifyReconciliation(p) {
@@ -681,6 +716,7 @@ async function main() {
       await resize(app, p, 1440, 900);
       await p.getByLabel("估值日").fill("2026-10-27");
       await p.getByText("正在查看 2026-10-27").waitFor();
+      await verifyEarnings(p);
       await p.getByLabel("估值日").fill("2026-10-30");
       await p.getByText("正在查看 2026-10-30").waitFor();
       await verifyReconciliation(p);

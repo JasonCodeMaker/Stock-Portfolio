@@ -12,6 +12,7 @@ import { Holdings } from "./Cockpit";
 import { Overview } from "./Overview";
 import { Performance } from "./Performance";
 import { MacroAnalysis } from "./MacroAnalysis";
+import { EarningsCalendar } from "./EarningsCalendar";
 import { Imports } from "./Imports";
 import { Allocation } from "./Allocation";
 import { Settings } from "./Settings";
@@ -253,6 +254,7 @@ function Application() {
     [page, setPage] = useState("overview"),
     [initial, setInitial] = useState({});
   const [overviewLayout, setOverviewLayout] = useState(savedOverviewLayout);
+  const [earningsMonth, setEarningsMonth] = useState(null);
   const changeOverviewLayout = value => {
     setOverviewLayout(value);
     try { localStorage.setItem(overviewLayoutKey, value); } catch {}
@@ -323,6 +325,7 @@ function Application() {
       saveFilters(defaultFilters);
       setInitial({});
       setPage("overview");
+      setEarningsMonth(null);
       await workspace();
     }, false);
   }
@@ -519,11 +522,11 @@ function Application() {
         sideExtra={<UpdateSideCard update={update} current={home.appVersion} onOpen={() => setUpdateOpen(true)} />}
         titleExtra={analysis && <AsOf filters={filters} onChange={changeFilters} />}
         filters={
-          analysis && (
+          (analysis || page === "earnings") && (
             <>
               {page === "overview" && <OverviewLayoutPicker value={overviewLayout} onChange={changeOverviewLayout} />}
               <AccountScope filters={filters} accounts={active} selected={d.selected} onChange={changeFilters} />
-              <ValuationDate filters={filters} value={d.date} onChange={changeFilters} />
+              {analysis && <ValuationDate filters={filters} value={d.date} onChange={changeFilters} />}
             </>
           )
         }
@@ -539,6 +542,10 @@ function Application() {
           <Holdings key={JSON.stringify(initial)} run={run} d={d} initial={initial} />
         )}
         {page === "macro" && <MacroAnalysis />}
+        {page === "earnings" && (
+          <EarningsCalendar key={JSON.stringify([mode, d.selected])} accounts={d.selected}
+            month={earningsMonth} onMonth={setEarningsMonth} />
+        )}
         {page === "allocation" && (
           <Allocation d={d} run={run} onPage={onPage} />
         )}

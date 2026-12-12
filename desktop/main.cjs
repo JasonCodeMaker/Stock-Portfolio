@@ -47,6 +47,7 @@ const { lookupSecurity, dailyPriceRange } = require("./securityLookup.js");
 const { marketFor, marketSession, marketTime, shiftDay } = require("./marketDays.js");
 const { createMacroMarket } = require("./macroMarket.js");
 const { macroSources } = require("./macroSources.js");
+const { earningsCalendar } = require("./earnings.js");
 const { initialWindow, minimumWindowSize } = require("./windowState.js");
 const { computeDisplayState, normalizeUserScale, USER_SCALE_LIMITS } = require("./adaptiveLayout.js");
 const {
@@ -444,6 +445,10 @@ const handlers = {
   },
   macroMarket: () => macroMarket.snapshot(),
   refreshMacroMarket: () => macroMarket.refresh(),
+  earningsCalendar: ({ ids }) => earningsCalendar(requireBook(), { ids, demo: mode === "demo" }),
+  refreshEarnings: ({ ids }) => earningsCalendar(requireBook(), {
+    ids, demo: mode === "demo", refresh: true, fetch: (url, options) => net.fetch(url, options),
+  }),
   displayState: () => syncDisplay(),
   updateState: () => appUpdate.state(),
   updateCheck: () => appUpdate.check(),
@@ -1171,7 +1176,7 @@ function dispatchAction(name, fn, args) {
       ["displayState", "setUserScale", "macroMarket", "refreshMacroMarket",
         "updateState", "updateCheck", "updateLater", "updateSkip"].includes(name)) return invoke();
   diagnostics.stage("queue");
-  if (!switchingBooks && ["dashboard", "history", "connections", "preview", "connectWebullFunds"].includes(name)) {
+  if (!switchingBooks && ["dashboard", "history", "connections", "preview", "connectWebullFunds", "earningsCalendar", "refreshEarnings"].includes(name)) {
     const read = Promise.resolve().then(invoke);
     readers.add(read);
     return read.finally(() => readers.delete(read));

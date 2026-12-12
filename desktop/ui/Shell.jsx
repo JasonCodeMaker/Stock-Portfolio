@@ -16,6 +16,7 @@ export const pageGroups = [
     ["allocation", "配置分析"],
     ["holdings", "持仓"],
     ["macro", "宏观分析"],
+    ["earnings", "财报日历"],
   ],
   [
     ["imports", "导入与对账"],
@@ -24,10 +25,7 @@ export const pageGroups = [
 ];
 export const pageTitles = Object.fromEntries(pageGroups.flat());
 
-const pageIds = [
-  ["overview", "performance", "allocation", "holdings", "macro"],
-  ["imports", "settings"],
-];
+const pageIds = pageGroups.map(group => group.map(([id]) => id));
 
 const ShellContext = createContext({ aspect: "16:9", tier: "regular", short: false, cols: 1, shell: null });
 export const useShell = () => useContext(ShellContext);
@@ -73,7 +71,7 @@ export function Shell({ aspect, page, onPage, ledger, onLedger, sideExtra, title
         aria-current={page === id ? "page" : undefined}
         onClick={() => onPage(id)}
       >
-        {id === "macro" ? <Gauge size={18} aria-hidden="true" /> : <Icon name={id} />}
+        {id === "macro" ? <Gauge size={18} aria-hidden="true" /> : <Icon name={id === "earnings" ? "calendar" : id} />}
         <span>{label}</span>
       </button>
     );
@@ -180,7 +178,7 @@ export function Detail({ title, onClose, wide, dock, children }) {
   );
 }
 
-function Inspector({ title, onClose, children }) {
+export function Inspector({ title, onClose, children }) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
