@@ -51,14 +51,18 @@ delete env.ELECTRON_RUN_AS_NODE;
 
     // Sidebar: analysis and maintenance groups, the sample book badge stays visible.
     const nav = p.getByRole("navigation", { name: "页面" });
-    assert.deepEqual(await nav.getByRole("button").evaluateAll((b) => b.map((x) => x.getAttribute("aria-label"))), [
+    const pages = [
       "总览",
       "收益复盘",
       "配置分析",
       "持仓",
       "宏观分析",
+      "财报日历",
       "导入与对账",
       "设置",
+    ];
+    assert.deepEqual(await nav.getByRole("button").evaluateAll((b) => b.map((x) => x.getAttribute("aria-label"))), [
+      ...pages,
       "切换账本 · 示例账本",
     ]);
     assert.equal(await nav.locator("hr").count(), 1);
@@ -92,7 +96,7 @@ delete env.ELECTRON_RUN_AS_NODE;
     const content = p.locator(".page");
     const left = (await content.boundingBox()).x;
     const right = await content.evaluate((el) => el.getBoundingClientRect().right);
-    for (const name of ["总览", "收益复盘", "配置分析", "持仓", "宏观分析", "导入与对账", "设置"]) {
+    for (const name of pages) {
       await nav.getByRole("button", { name, exact: true }).click();
       const layout = await content.evaluate((el) => {
         const { left, right, top } = el.getBoundingClientRect();
