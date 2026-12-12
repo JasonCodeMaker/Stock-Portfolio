@@ -30,6 +30,8 @@ const actions = [
   "refreshReview",
   "macroMarket",
   "refreshMacroMarket",
+  "earningsCalendar",
+  "refreshEarnings",
   "marketSettings",
   "updateMarket",
   "account",

@@ -85,6 +85,12 @@ Check the U.S. equity session and Eastern Time alongside the CNN Fear & Greed se
 
 ![Macro Analysis](docs/screenshots/en/macro.png)
 
+### Earnings Calendar
+
+Open **Earnings Calendar** in the sidebar to see US and Australian stocks held directly in the selected accounts today. Browse the previous 12 months and the next six months, including releases before purchase. Select a day to see the reporting period, time, source and all held share classes for each company. Timed releases use the Brisbane date. Entries with only a date or session show the market date. Estimates can change. **Dates pending** lists companies without a known upcoming date.
+
+With automatic market updates enabled, opening the calendar refreshes the saved dates. You can also refresh manually. Public coverage varies and saved dates remain available offline. The sample portfolio uses illustrative dates.
+
 ### Import & Sync
 
 Pick an account on the left and work on it on the right, or press **Update all accounts** to sync every connected broker at once. Every change is listed in a table before anything is saved. From the same workspace you can import a statement file, record a trade or cash movement, reconcile cash, holdings, and net value against a broker statement, set opening balances, and add or delete accounts.
@@ -134,6 +140,7 @@ Four categories: **General & Appearance**, **Accounts & Brokers**, **Ledger & Ba
 
 ## Data and privacy
 
+- **Earnings Calendar** reads public data from Yahoo Finance, Stock Analysis, ASX company announcements and Bell Wire. Requests use tickers and dates and omit account details, quantities and costs. The encrypted local ledger stores the cache.
 - **Local ledger**: stored in `%APPDATA%\Stack Portfolio\` and encrypted with SQLCipher. The key is protected by your Windows user account.
 - **Broker credentials**: get an extra layer of Windows encryption.
 - **Prices, FX & macro data**: prices and FX rates come from public Yahoo Finance and FRED endpoints (requests contain only tickers and dates, and automatic updates can be turned off in Settings); Macro Analysis fetches public data from the Federal Reserve Board (10-year Treasury yield), U.S. Bureau of Labor Statistics (CPI & release schedule), and the free Fear & Greed Flow feed. No API key is needed, and macro readings are cached locally.

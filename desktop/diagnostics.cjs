@@ -24,7 +24,7 @@ const outcomes = new Set(["started", "succeeded", "failed", "degraded", "cancell
 const processes = new Set(["main", "renderer", "child"]);
 const providers = new Set(["ibkr", "webull"]);
 const uiStages = new Set(["render", "async", "event"]);
-const screens = new Set(["startup", "overview", "performance", "allocation", "holdings", "macro", "imports", "settings", "welcome", "onboarding"]);
+const screens = new Set(["startup", "overview", "performance", "allocation", "holdings", "macro", "earnings", "imports", "settings", "welcome", "onboarding"]);
 const own = (set, value) => typeof value === "string" && set.has(value);
 
 function createDiagnostics({ directory, build, operations, paused = false, now = Date.now }) {

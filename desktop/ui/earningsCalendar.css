@@ -1,0 +1,144 @@
+.ec {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: calc(100vh - var(--head-h) - var(--focus-inset) - var(--pad));
+  min-height: 548px;
+  gap: 10px;
+  color: var(--l1);
+}
+.ec-toolbar, .ec-paging, .ec-footer, .ec-date, .ec-event, .ec-detail > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ec-toolbar { flex-wrap: wrap; }
+.ec-toolbar h2 {
+  font: 600 22px/30px var(--display);
+  margin-right: 8px;
+  min-width: 6em;
+}
+:lang(en) .ec-toolbar h2 { min-width: 8.3em; }
+.ec-paging { gap: 4px; }
+.ec-paging .btn:has(svg) { width: 32px; padding: 0; }
+.ec-zone, .ec-footer { color: var(--l2); font-size: 12px; }
+.ec-zone { margin-left: 6px; }
+.ec-footer { min-height: 18px; line-height: 18px; }
+.ec-warning, .ec-estimated em, .ec-unverified em, .ec-detail .ec-estimated, .ec-detail .ec-unverified {
+  color: var(--warn);
+}
+.ec-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 34px repeat(var(--weeks), minmax(0, 1fr));
+  background: var(--sep);
+  border: 1px solid var(--sep);
+  gap: 1px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ec-weekday {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--surface2);
+  color: var(--l2);
+}
+.ec-day, .ec-outside {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: clamp(6px, 0.8cqw, 12px);
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--l1);
+  text-align: left;
+  font-size: 14px;
+  font-weight: 400;
+  transition: background-color var(--fast);
+}
+.ec-outside, .ec-day:nth-child(7n), .ec-day:nth-child(7n - 1) {
+  background: color-mix(in srgb, var(--surface2) 30%, var(--surface));
+  color: var(--l2);
+}
+.ec-outside {
+  background: var(--bg);
+  padding-inline-start: calc(clamp(6px, 0.8cqw, 12px) + 4px);
+  line-height: 24px;
+}
+.ec-day:is(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.ec-day:is(:focus-visible, [aria-pressed="true"]) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ec-date { justify-content: space-between; color: var(--accent); font-size: 12px; }
+.ec-date b {
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 24px;
+  min-width: 24px;
+  border-radius: 6px;
+  color: var(--l1);
+}
+.ec-day[aria-current="date"] .ec-date b { background: var(--accent); color: var(--on-accent); }
+.ec-event {
+  gap: 5px;
+  font-size: 12px;
+  line-height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--l1);
+  white-space: nowrap;
+}
+.ec-event.ec-reported { background: var(--surface2); }
+.ec-event:is(.ec-estimated,.ec-unverified) {
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+}
+.ec-event strong { font-weight: 600; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ec-event em { font-style: normal; }
+.ec-event span { margin-left: auto; flex: none; }
+.ec-market {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+  padding-block: 2px;
+  line-height: 17px;
+}
+.ec-market span { grid-column: 1 / -1; margin: 0; color: var(--l2); }
+.ec-detail { padding: 16px 0; border-top: 1px solid var(--sep); overflow-wrap: anywhere; }
+.ec-detail strong { font: 600 18px/24px var(--display); }
+.ec-detail p, .ec-detail small { margin-top: 6px; color: var(--l2); }
+.ec-detail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin-block: 16px;
+}
+.ec-detail dt { color: var(--l2); }
+.ec-detail dd { text-align: right; margin: 0; font-weight: 600; }
+@media (max-width: 1564px) {
+  .shell:has(.ec) > .insp {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 4;
+    width: min(380px, 94vw);
+  }
+}
+@media (max-height: 800px) {
+  .ec-day, .ec-outside { padding-block: 4px; }
+  .ec-grid { grid-template-rows: 28px repeat(var(--weeks), minmax(0, 1fr)); }
+}
+@container (max-width: 1060px) {
+  .ec-day { padding-inline: 4px; }
+  .ec-event { column-gap: 2px; padding-inline: 3px; }
+  .ec-event strong { font-size: 12px; }
+}

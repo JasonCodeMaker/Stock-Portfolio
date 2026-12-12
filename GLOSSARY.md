@@ -20,6 +20,14 @@ _Avoid_: Ticker, holding
 The portfolio value attributable to a company after combining direct positions and fund-derived positions across all of its share classes.
 _Avoid_: Security allocation
 
+**Earnings release**:
+A company's public announcement of its financial results for a reporting period. The same announcement applies across all share classes and accounts holding the company's shares.
+_Avoid_: Earnings call
+
+**Earnings release date**:
+The day a company announces or is expected to announce its results. An upcoming date can be confirmed by the company, estimated, or still unknown.
+_Avoid_: Reporting period end, filing date
+
 **Opening balance**:
 The investment positions and cash balances by currency at the start of an account's tracked history.
 _Avoid_: Initial deposit

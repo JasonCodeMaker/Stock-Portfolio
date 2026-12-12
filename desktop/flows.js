@@ -345,6 +345,23 @@ function securityProfile(asset) {
     metadata: json(asset.metadata, {}),
   };
 }
+// A release calendar follows today's positions even while a historical valuation is selected.
+export async function directStocks(db, ids, today) {
+  const { typeOverrides } = await loadAllocationSettings(storageContext(db, ALLOCATION));
+  const book = loadBook(db);
+  const stocks = new Map();
+  for (const account of book.accounts) {
+    if (!account.isActive || !ids.includes(account.id)) continue;
+    for (const [id, quantity] of positions(book, account, today).holdings) {
+      const asset = book.assets.get(id);
+      if (!asset || !quantity.gt(0) || stocks.has(id)) continue;
+      const type = typeOverrides[id] || typeOverrides[asset.instrument_key] || securityType(securityProfile(asset));
+      if (type === "stock") stocks.set(id, asset);
+    }
+  }
+  return [...stocks.values()];
+}
+
 function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, date)) {
   const rows = [],
     warnings = [...new Set(pos.warnings)];
