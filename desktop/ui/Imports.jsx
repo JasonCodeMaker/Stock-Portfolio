@@ -707,6 +707,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
           <span>{t({
             login: "imports.webullFundsLogin",
             verification: "imports.webullFundsVerification",
+            partial: "imports.webullFundsPartial",
             unavailable: "imports.webullFundsError",
           }[r.webullFundsStatus])}</span>
           <button
@@ -1220,7 +1221,8 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       {d.byAccount.filter(a => sel === "all" || sel === a.id).map(a => (
         <CashNotice key={a.id} account={a}
           onReview={sel === "all" ? () => selectAccount(a.id) : null}
-          onRecordFx={selected && !drawer && account === a.id ? currency => openManual(false, "FX_CONVERSION", currency) : null} />
+          onRecordFx={selected && !drawer && account === a.id && (demo || selectedBroker !== "webull")
+            ? currency => openManual(false, "FX_CONVERSION", currency) : null} />
       ))}
       <div className="action-tiles" role="group" aria-label={t("imports.actionsAria")}>
         {tiles}

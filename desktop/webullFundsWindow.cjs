@@ -5,11 +5,12 @@ const {
   webullFundsPageStatus,
   readWebullFundsPage,
   parseWebullFundsDeposits,
+  parseWebullFundsExchanges,
 } = require("./brokers/webullFunds.ts");
 
 const fundsUrl = new URL(WEBULL_FUNDS_URL);
 const passport = "https://passport.webull.com.au";
-const script = "(" + readWebullFundsPage.toString() + ")()";
+const readSection = (section) => "(" + readWebullFundsPage.toString() + ")(" + JSON.stringify(section) + ")";
 const checkPage = "(" + webullFundsPageStatus.toString() + ")()";
 const verifiedPages = new Map();
 const operations = new Map();
@@ -23,7 +24,7 @@ function serial(account, run) {
   });
 }
 
-function retainPage(account, browser, parent, activities) {
+function retainPage(account, browser, parent, records) {
   let page = verifiedPages.get(account);
   if (!page) {
     page = { browser };
@@ -37,7 +38,7 @@ function retainPage(account, browser, parent, activities) {
       parent?.removeListener("closed", close);
     });
   }
-  page.firstRead = activities;
+  page.firstRead = records;
   browser.hide();
 }
 
@@ -93,12 +94,27 @@ function onPassport(window) {
 }
 
 function onFundsPage(url) {
-  return url.origin === fundsUrl.origin && url.pathname.replace(/\/$/, "") === fundsUrl.pathname;
+  return url.origin === fundsUrl.origin &&
+    ["", "/exchange", "/deposit"].some(suffix => url.pathname.replace(/\/$/, "") === fundsUrl.pathname + suffix);
 }
 
-async function readDeposits(window) {
-  if (!onFundsPage(currentUrl(window))) throw Error("Unexpected Webull Funds Records URL.");
-  return parseWebullFundsDeposits(await window.webContents.executeJavaScript(script));
+async function readRecords(browser) {
+  const activities = [], missing = [];
+  // Exchange details return to the history tabs. The deposit reader can finish on its last detail.
+  for (const [section, parse] of [["exchanges", parseWebullFundsExchanges], ["deposits", parseWebullFundsDeposits]]) {
+    try {
+      if (!onFundsPage(currentUrl(browser))) throw Error("Unexpected Webull Funds Records URL.");
+      const rows = await browser.webContents.executeJavaScript(readSection(section));
+      activities.push(...parse(rows));
+    } catch {
+      const status = await pageStatus(browser);
+      if (status === "login" || status === "verification") throw Error("Webull verification required.");
+      missing.push(section);
+      if (section === "exchanges" && !onFundsPage(currentUrl(browser))) await loadFundsPage(browser);
+    }
+  }
+  if (missing.length === 2) throw Error("Webull Funds Records could not be read.");
+  return { status: missing.length ? "partial" : "loaded", activities, missing };
 }
 
 async function pageStatus(browser) {
@@ -114,9 +130,9 @@ function fetchWebullFunds(account) {
 async function readFunds(account) {
   const verified = verifiedPages.get(account);
   if (verified?.firstRead) {
-    const activities = verified.firstRead;
+    const records = verified.firstRead;
     verified.firstRead = undefined;
-    return { status: "loaded", activities };
+    return records;
   }
 
   const browser = verified?.browser ?? openWindow(account);
@@ -128,7 +144,7 @@ async function readFunds(account) {
       if (status === "login" || status === "verification") return { status };
       if (status === "ready") {
         try {
-          return { status: "loaded", activities: await readDeposits(browser) };
+          return await readRecords(browser);
         } catch {
           const after = await pageStatus(browser);
           return { status: after === "verification" || after === "login" ? after : "unavailable" };
@@ -161,9 +177,9 @@ async function verifyFunds(account, parent, title) {
       const status = await pageStatus(browser);
       if (status === "ready") {
         try {
-          const activities = await readDeposits(browser);
+          const records = await readRecords(browser);
           // Webull's trading-password verification belongs to this page.
-          retainPage(account, browser, parent, activities);
+          retainPage(account, browser, parent, records);
           loaded = true;
           return "loaded";
         } catch {

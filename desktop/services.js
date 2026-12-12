@@ -574,9 +574,36 @@ function conversionKey(record) {
     fx.destinationCurrency, D(fx.destinationAmount).toFixed()]);
 }
 
+// Reconcile the two histories independently. Having API deposits says nothing about FX.
+export function mergeWebullFunds(report, funds) {
+  const hasDeposits = report.activities.some(r => r.activityType === "DEPOSIT");
+  const apiPairs = report.activities.filter(r => r.activityType === "TRANSFER_OUT" && conversionKey(r));
+  report.webullFundsStatus = funds.status;
+  if (!funds.activities) return;
+  const website = funds.activities.filter(r => r.metadata?.webullExchange);
+  if (!funds.missing?.includes("exchanges")) {
+    report.audit.webullExchangeCount = website.filter(r => r.activityType === "TRANSFER_OUT").length;
+  }
+  if (!hasDeposits) report.activities.push(...funds.activities.filter(r => r.activityType === "DEPOSIT"));
+  // Consume each overlap once. Two independent exchanges can have the same amounts on the same day.
+  const pairs = Map.groupBy(website, r => r.sourceGroupId);
+  const unmatched = apiPairs.filter(r => {
+    const match = pairs.get(r.sourceGroupId);
+    if (!match) return true;
+    if (conversionKey(match[0]) === conversionKey(r)) pairs.delete(r.sourceGroupId);
+    return false; // Differing values under one ID go through the duplicate/conflict check.
+  });
+  for (const legs of pairs.values()) {
+    const match = unmatched.findIndex(r => conversionKey(r) === conversionKey(legs[0]));
+    if (match >= 0) unmatched.splice(match, 1);
+    else report.activities.push(...legs);
+  }
+}
+
 function splitConflicts(db, acc, report, history) {
   const manualConversions = new Set();
   const webullConversions = new Set();
+  const websiteConversions = new Set(), apiConversions = new Set();
   const exists = new Map(), storedById = new Map(), priorDeposits = new Map();
   for (const { data } of db.prepare("SELECT data FROM sp_events WHERE account=?").all(acc)) {
     const e = json(data, {});
@@ -586,9 +613,12 @@ function splitConflicts(db, acc, report, history) {
     if (e.metadata?.fx && live(e)) {
       const key = conversionKey(e);
       if (key && (e.metadata.customRecord?.type === "FX_CONVERSION" || e.metadata.webullFxCsv)) manualConversions.add(key);
-      if (key && e.metadata.brokerSync?.broker === "webull") webullConversions.add(key);
+      if (key && e.metadata.brokerSync?.broker === "webull") {
+        webullConversions.add(key);
+        (e.metadata.webullExchange ? websiteConversions : apiConversions).add(key);
+      }
     }
-    if (report.webullFundsStatus === "loaded" && live(e) && !e.metadata?.supersededBy &&
+    if (["loaded", "partial"].includes(report.webullFundsStatus) && live(e) && !e.metadata?.supersededBy &&
         e.activityType === "DEPOSIT" && !e.sourceRecordId?.startsWith(WEBULL_FUNDS_ID_PREFIX)) {
       const key = depositKey(e);
       priorDeposits.set(key, (priorDeposits.get(key) || 0) + 1);
@@ -627,8 +657,10 @@ function splitConflicts(db, acc, report, history) {
       problems.push({ ...activityDetail(r), reason: tMain("svc.fxMissingLeg") });
       continue;
     }
-    if (!prior && r.metadata?.fx && (manualConversions.has(conversionKey(r)) ||
-        (r.metadata.webullFxCsv && webullConversions.has(conversionKey(r))))) {
+    const pairKey = conversionKey(r);
+    if (!prior && pairKey && (manualConversions.has(pairKey) ||
+        (r.metadata.webullFxCsv && webullConversions.has(pairKey)) ||
+        (r.broker === "webull" && (r.metadata.webullExchange ? apiConversions : websiteConversions).has(pairKey)))) {
       problems.push({ ...activityDetail(r), reason: tMain("svc.fxDuplicate") });
       continue;
     }

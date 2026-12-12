@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { parseWebullCashActivities } from "./webullOpenApi";
 import type { BrokerActivity } from "./types";
 
 export const WEBULL_FUNDS_URL = "https://www.webull.com.au/center/fund-list";
@@ -8,6 +9,17 @@ interface DepositRow {
   submitted: string;
   method: string;
   amount: string;
+  completed: string;
+}
+
+interface ExchangeRow {
+  id: string;
+  pair: string;
+  submitted: string;
+  amount: string;
+  sold: string;
+  bought: string;
+  rate: string;
   completed: string;
 }
 
@@ -28,16 +40,21 @@ function portalDate(value: string) {
   return { date, stamp };
 }
 
+function portalMoney(value: string) {
+  const parts = /^([A-Z]{1,3}\$?)\s*(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})$/.exec(value);
+  const currency = parts && currencies[parts[1]];
+  const cents = parts && Number(parts[2].replaceAll(",", "") + parts[3]);
+  if (!currency || !cents || !Number.isSafeInteger(cents)) throw Error("Invalid Webull Funds Records amount.");
+  return { currency, cents };
+}
+
 export function parseWebullFundsDeposits(rows: DepositRow[]): BrokerActivity[] {
   const duplicates = new Set<string>();
   return rows.map((row) => {
     const { stamp: submitted } = portalDate(row.submitted);
     const completed = portalDate(row.completed);
-    const amountParts = /^([A-Z]{1,3}\$?)\s+(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})$/.exec(row.amount);
-    const currency = amountParts && currencies[amountParts[1]];
-    const amount = amountParts && Number(amountParts[2].replaceAll(",", "") + amountParts[3]);
-    if (!currency || !amount || !Number.isSafeInteger(amount) || !row.method ||
-        Date.parse(completed.stamp) < Date.parse(submitted)) {
+    const { currency, cents: amount } = portalMoney(row.amount);
+    if (!row.method || Date.parse(completed.stamp) < Date.parse(submitted)) {
       throw Error("Webull Funds Records returned an invalid completed deposit.");
     }
     const id = createHash("sha256")
@@ -59,6 +76,30 @@ export function parseWebullFundsDeposits(rows: DepositRow[]): BrokerActivity[] {
   });
 }
 
+export function parseWebullFundsExchanges(rows: ExchangeRow[]): BrokerActivity[] {
+  const seen = new Set<string>();
+  return rows.flatMap(row => {
+    const submitted = portalDate(row.submitted), completed = portalDate(row.completed);
+    const listed = portalMoney(row.amount), sold = portalMoney(row.sold), bought = portalMoney(row.bought);
+    if (typeof row.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(row.id) || seen.has(row.id) ||
+        Date.parse(completed.stamp) < Date.parse(submitted.stamp) ||
+        sold.currency === bought.currency || row.pair !== sold.currency + " for " + bought.currency ||
+        listed.currency !== sold.currency || listed.cents !== sold.cents) {
+      throw Error("Webull Funds Records returned inconsistent currency exchange details.");
+    }
+    seen.add(row.id);
+    // The displayed rate is rounded. Only Convert and To are the actual cash movements.
+    const legs = parseWebullCashActivities([{
+      activity_id: row.id, date: completed.date, activity_type: "CURRENCY_EXCHANGE", status: "Completed",
+      from_currency: sold.currency, from_amount: sold.cents / 100,
+      to_currency: bought.currency, to_amount: bought.cents / 100,
+    }]);
+    if (legs.length !== 2) throw Error("Incomplete Webull currency exchange.");
+    const webullExchange = { submitted: submitted.stamp, completed: completed.stamp, rate: row.rate };
+    return legs.map(leg => ({ ...leg, metadata: { ...leg.metadata, webullExchange } }));
+  });
+}
+
 // Runs in the sandboxed Webull window.
 export function webullFundsPageStatus() {
   const text = document.body?.innerText || "";
@@ -70,8 +111,11 @@ export function webullFundsPageStatus() {
     : "waiting";
 }
 
-// Read only the deposit list and its details.
-export async function readWebullFundsPage(): Promise<DepositRow[]> {
+// Serialized into the sandbox. Interact only with history tabs and detail breadcrumbs.
+export async function readWebullFundsPage(section: "deposits" | "exchanges") {
+  const exchange = section === "exchanges";
+  const label = exchange ? "Currency Exchange" : "Deposit";
+  const columns = exchange ? "Type|Initiated Time|Amount|Status" : "Submission Date/Time|Transfer Method|Deposit Currency|Status";
   function waitFor<T>(read: () => T | undefined): Promise<T> {
     return new Promise((resolve, reject) => {
       const end = Date.now() + 5_000;
@@ -90,26 +134,36 @@ export async function readWebullFundsPage(): Promise<DepositRow[]> {
       .find((node) => !node.children.length && node.textContent?.trim() === label);
   }
 
+  function fundsRoot() {
+    return exactLeaf(document, "h2", "Funds Records")?.parentElement?.parentElement ?? undefined;
+  }
+
   function currentList() {
-    const root = exactLeaf(document, "h2", "Funds Records")?.parentElement?.parentElement;
-    if (!root || exactLeaf(root, ".tab-tabView.active", "Deposit") === undefined) return;
+    const root = fundsRoot();
+    if (!root || !exactLeaf(root, ".tabs-nav .tab-tabView.active", label)) return;
     const header = Array.from(root.querySelectorAll(".table-header-cell-name"), (cell) => cell.textContent?.trim());
-    if (header.join("|") !== "Submission Date/Time|Transfer Method|Deposit Currency|Status") return;
+    if (header.join("|") !== columns) return;
     if (root.querySelector(".table-body > .table-row") ||
         /\b(?:no (?:funds? )?(?:data|records|transactions|history|results)|nothing to display)\b/i.test(root.innerText)) return root;
   }
 
   const items = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(".table-body > .table-row"));
+  const tab = await waitFor(() => {
+    const root = fundsRoot();
+    return root && exactLeaf(root, ".tabs-nav .tab-tabView", label);
+  });
+  if (tab.closest("a")) throw Error("Unexpected Webull history tab.");
+  if (!tab.classList.contains("active")) tab.click();
   let list = await waitFor(currentList);
   if (list.querySelector(".pagination, [class*='pagination'], [aria-label='Next page']")) {
     throw Error("Webull Funds Records requires unrecognized pagination.");
   }
   const rows = items(list).map((row) =>
     Array.from(row.querySelectorAll<HTMLElement>(":scope > .table-cell"), (cell) => cell.innerText.trim()));
-  const result: DepositRow[] = [];
+  const deposits: DepositRow[] = [], exchanges: ExchangeRow[] = [];
   for (const [index, row] of rows.entries()) {
-    const [submitted, method, amount, status] = row;
-    if (!submitted || !method || !amount || !status) throw Error("Webull Funds Records has an unrecognized row.");
+    const [first, second, amount, status] = row;
+    if (row.length !== 4 || !first || !second || !amount || !status) throw Error("Webull Funds Records has an unrecognized row.");
     if (status !== "Completed") continue;
 
     const item = items(list)[index];
@@ -118,16 +172,36 @@ export async function readWebullFundsPage(): Promise<DepositRow[]> {
     }
     item.click();
     function detailValue(label: string) {
-      return exactLeaf(document, "p", label)?.parentElement?.nextElementSibling?.textContent?.trim();
+      const root = fundsRoot();
+      return root && exactLeaf(root, "p", label)?.parentElement?.nextElementSibling?.textContent?.trim();
     }
     const normalizeAmount = (text: string | undefined) => text?.replace(/[\s,]+/g, "");
+    if (exchange) {
+      const detail = await waitFor(() => {
+        const root = fundsRoot();
+        const id = /^\/center\/fund-list\/exchange\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1];
+        if (!root || !id || !exactLeaf(root, "nav span", "Currency Exchange") ||
+            detailValue("Status") !== "Completed" || detailValue("Submitted By") !== second) return;
+        const sold = detailValue("Convert"), bought = detailValue("To"), completed = detailValue("Completed By");
+        const back = exactLeaf(root, "nav button", "Funds Records");
+        if (sold && bought && completed && back && normalizeAmount(sold) === normalizeAmount(amount)) {
+          return { back, row: { id, pair: first, submitted: second, amount, sold, bought, completed,
+            rate: detailValue("Exchange Rate") || "" } };
+        }
+      });
+      exchanges.push(detail.row);
+      detail.back.click();
+      list = await waitFor(currentList);
+      continue;
+    }
+    const [submitted, method] = row;
     const completed = await waitFor(() => {
       if (detailValue("Status") === "Completed" && detailValue("Transfer Method") === method &&
           normalizeAmount(detailValue("Amount")) === normalizeAmount(amount)) {
         return detailValue("Updated By") || undefined;
       }
     });
-    result.push({ submitted, method, amount, completed });
+    deposits.push({ submitted, method, amount, completed });
     if (index < rows.length - 1) {
       const detail = exactLeaf(document, "span", "Deposit Details");
       const back = detail?.parentElement?.firstElementChild;
@@ -138,5 +212,5 @@ export async function readWebullFundsPage(): Promise<DepositRow[]> {
       list = await waitFor(currentList);
     }
   }
-  return result;
+  return exchange ? exchanges : deposits;
 }
