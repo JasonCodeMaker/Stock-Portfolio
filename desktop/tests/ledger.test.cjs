@@ -17,6 +17,7 @@ const {
   amendEvent,
   deleteActivity,
   parseWebullCsv,
+  mergeWebullFunds,
   detailedIbkr,
   refreshFund,
   network,
@@ -311,6 +312,41 @@ test("Webull FX statement CSV recovers a missing conversion once without recordi
   }
   assert.equal((await save(csv("reverse", "USD,10,AUD,15,Completed"))).imported, 2);
   assert.equal((await view()).flows, 125);
+});
+
+test("Webull sync supplements API deposits with website FX, including on repeat or overlapping syncs", async t => {
+  const { db } = fixture(t);
+  const { createAccount, savePrice } = require("../out/ledger.cjs");
+  const account = createAccount(db, "Webull", "AUD"), date = "2026-10-20";
+  savePrice(db, "FX:USD/AUD", date, "1.5", "close");
+  const deposit = { broker: "webull", brokerRecordId: "cash:d1", activityType: "DEPOSIT",
+    date: date + "T12:00:00Z", currency: "AUD", amount: 300, symbol: "" };
+  const pair = (id, website = true) => parseWebullCsv("Activity ID,Date,From Currency,From Amount,To Currency,To Amount,Status\n" +
+    [id, date, "AUD,75,USD,50,Completed"].join(",")).activities.map(r => {
+      delete r.metadata.webullFxCsv;
+      if (website) r.metadata.webullExchange = { rate: "1AUD ≈ 0.6667USD" };
+      return r;
+    });
+  const sync = (extra = [], web = pair("first"), commit = true) => {
+    const report = { activities: [deposit, ...extra], audit: { warnings: [] } };
+    mergeWebullFunds(report, { status: "loaded", activities: [
+      { ...deposit, brokerRecordId: "funds:existing" }, ...web] });
+    return batch(db, account, "webull", report, "sync", commit);
+  };
+  const preview = await sync([], undefined, false);
+  assert.equal(preview.added, 3);
+  assert.equal(preview.audit.webullExchangeCount, 1);
+  assert.equal((await sync()).imported, 3);
+  assert.equal((await sync()).imported, 0);
+  assert.equal((await sync(pair("api", false))).imported, 0);
+  assert.equal((await sync([], [...pair("first"), ...pair("next")])).imported, 2);
+  const view = await dashboard(db, { ids: [account], date });
+  assert.equal(view.flows, 300);
+  assert.equal(view.fx.accounts[0].exchanges[0].usd, 100);
+  const report = { activities: pair("native", false), audit: {} };
+  mergeWebullFunds(report, { status: "partial", missing: ["deposits"], activities: pair("web") });
+  assert.equal(report.activities.length, 2);
+  assert.equal(report.webullFundsStatus, "partial");
 });
 
 test("manual Webull settlement uses actual amounts and cannot inflate net contribution", async t => {

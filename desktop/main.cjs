@@ -70,6 +70,7 @@ const {
   amendEvent,
   deleteActivity,
   brokerReport,
+  mergeWebullFunds,
   connectWebull,
   authorizeWebull,
   resetSync,
@@ -801,14 +802,13 @@ const handlers = {
         if (db === book && !binding) putPref(book, BROKER, "verified." + broker, null);
         throw error;
       }
-      if (broker === "webull" && !report.activities.some((activity) => activity.activityType === "DEPOSIT")) {
+      if (broker === "webull") {
         const target = webullFundsTarget(book, a.id, binding);
         const funds = target && preference(book, BROKER, "webull.funds." + a.id) === target
           ? await fetchWebullFunds(target)
           : { status: "login" };
-        report.webullFundsStatus = funds.status;
         if (funds.status === "login") diagnostics.note("login_required", "webull");
-        if (funds.status === "loaded") report.activities.push(...funds.activities);
+        mergeWebullFunds(report, funds);
       }
       source = tMain("source.liveSync", { broker: broker.toUpperCase() });
     } else {

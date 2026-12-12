@@ -18,7 +18,7 @@ export function CashNotice({ account, onReview, onRecordFx }) {
         {comparison
           ? comparison.differences.map(r => <span key={r.currency}>{t("cash.values", r)}</span>)
           : debits.map(r => <span key={r.id}>{r.localCurrency} {r.rawQuantity}</span>)}
-        {comparison && <small>{t("cash.evidence")}</small>}
+        {comparison && <small>{t(comparison.source === "Webull AU" && !onRecordFx ? "cash.webullSync" : "cash.evidence")}</small>}
       </div>
       {onReview && <button type="button" className="btn sm" onClick={onReview}>{t("cash.review")}</button>}
       {onRecordFx && opposite && (

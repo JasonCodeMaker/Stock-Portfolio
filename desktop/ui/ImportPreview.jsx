@@ -255,9 +255,11 @@ export function ImportPreview({ result, done, accounts, confirm, close, reconcil
   const changed = changedReports(result);
   const priceWarnings = [...new Set((result.reports || [result]).flatMap((r) => r.priceWarnings || []))];
   const { title, button, note } = impact(changed, done, t);
+  const reports = result.reports || [result];
   const webullFundsIncomplete = !done && !changed.length &&
-    (result.reports || [result]).some((report) => report.webullFundsStatus && report.webullFundsStatus !== "loaded");
-  const cashMissing = (result.reports || [result]).some(r => r.broker === "webull" &&
+    reports.some((report) => report.webullFundsStatus && report.webullFundsStatus !== "loaded");
+  const website = reports.find(r => r.broker === "webull" && r.audit?.webullExchangeCount != null);
+  const cashMissing = reports.some(r => r.broker === "webull" && r.audit?.webullExchangeCount == null &&
     (r.audit?.cashLedgerAvailable === false || r.audit?.cashActivities === 0));
   return (
     <section ref={panel} tabIndex={-1} className="imp-preview" aria-label={done ? t("preview.titleDone") : t("preview.titlePreview")}>
@@ -267,8 +269,9 @@ export function ImportPreview({ result, done, accounts, confirm, close, reconcil
             : webullFundsIncomplete ? t("preview.webullFundsIncomplete")
             : cashMissing && !changed.length ? t("preview.cashMissing") : title}</h3>
           {note && <p>{note}</p>}
+          {website && <p>{t("preview.webullExchanges", { count: website.audit.webullExchangeCount })}</p>}
           {cashMissing ? <p>{t("preview.cashMissingDetail")}</p>
-            : (result.reports || [result]).some(r => r.webullFxCheck) && <p>{t("preview.webullFxCheck")}</p>}
+            : !website && reports.some(r => r.webullFxCheck) && <p>{t("preview.webullFxCheck")}</p>}
           {(result.reports || [result]).some(r => r.webullProfileCheck) && <p>{t("preview.webullProfileCheck")}</p>}
           {priceWarnings.map((warning) => (
             <p key={warning}>{t("preview.warningSuffix", { warning })}</p>

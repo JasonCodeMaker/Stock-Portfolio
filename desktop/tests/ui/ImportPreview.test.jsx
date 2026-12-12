@@ -54,7 +54,7 @@ describe("broker result card", () => {
   it("does not report no changes before the required Webull account verification", () => {
     const html = render({ broker: "webull", account: "demo-webull", rows: [], amountEdits: [],
       priceEdits: [], webullFundsStatus: "verification" });
-    expect(html).toContain("入金尚未核对");
+    expect(html).toContain("入金和换汇尚未核对");
     expect(html).not.toContain("没有新变化");
   });
 
@@ -74,6 +74,14 @@ describe("broker result card", () => {
     expect(html).toContain("未取得完整现金流水");
     expect(html).toContain("换汇");
     expect(html).not.toContain("没有新变化");
+  });
+
+  it("reports exchanges read from the website even if the cash API is unavailable", () => {
+    const html = render({ ...ibkr, broker: "webull", account: "demo-webull", rows: [],
+      audit: { cashLedgerAvailable: false, webullExchangeCount: 1 }, webullFundsStatus: "loaded" });
+    expect(html).toContain("官网已读取 1 笔已完成的换汇");
+    expect(html).not.toContain("未取得完整现金流水");
+    expect(html).not.toContain("手动记一笔");
   });
 
   it("preserves sub-cent FX amounts during confirmation", () => {

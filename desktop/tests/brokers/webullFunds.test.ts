@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseWebullFundsDeposits, webullFundsPageStatus } from "../../brokers/webullFunds";
+import { parseWebullFundsDeposits, parseWebullFundsExchanges, webullFundsPageStatus } from "../../brokers/webullFunds";
 
 const deposit = {
   submitted: "23/11/2026 19:16:59 AEST",
@@ -40,6 +40,38 @@ describe("Webull AU Funds Records", () => {
     expect(() => parseWebullFundsDeposits([{ ...deposit, completed: "31/11/2026 00:10:04 AEST" }])).toThrow();
     expect(() => parseWebullFundsDeposits([{ ...deposit, amount: "¥ 1300.00" }])).toThrow();
     expect(() => parseWebullFundsDeposits([deposit, deposit])).toThrow();
+  });
+});
+
+describe("Webull Currency Exchange history", () => {
+  const exchange = {
+    id: "test-fx-01", pair: "AUD for USD", amount: "AU$ 1,500.00",
+    sold: "AU$1,500.00", bought: "US$973.28", rate: "1AUD ≈ 0.6489USD",
+    submitted: "19/10/2026 23:59:57 AEDT", completed: "20/10/2026 00:00:04 AEDT",
+  };
+  it("uses the actual credit, completion day and stable detail ID for two internal legs", () => {
+    const legs = parseWebullFundsExchanges([exchange]);
+    expect(legs.map(r => [r.brokerRecordId, r.activityType, r.currency, r.amount])).toEqual([
+      ["cash:test-fx-01:out", "TRANSFER_OUT", "AUD", 1500],
+      ["cash:test-fx-01:in", "TRANSFER_IN", "USD", 973.28],
+    ]);
+    for (const leg of legs) {
+      expect(leg.date).toBe("2026-10-20T12:00:00Z");
+      expect(leg.sourceGroupId).toBe("webull-fx:cash:test-fx-01");
+      expect(leg.metadata).toMatchObject({ flow: { is_external: false },
+        webullExchange: { submitted: "2026-10-19T23:59:57+11:00", completed: "2026-10-20T00:00:04+11:00", rate: exchange.rate } });
+    }
+    expect(parseWebullFundsExchanges([exchange, { ...exchange, id: "test-fx-02" }])).toHaveLength(4);
+    const reverse = parseWebullFundsExchanges([{ ...exchange, pair: "USD for AUD", amount: "US$ 20.00",
+      sold: "US$20.00", bought: "AU$31.10", rate: "1USD ≈ 1.555AUD" }]);
+    expect(reverse.map(r => r.currency)).toEqual(["USD", "AUD"]);
+  });
+
+  it("rejects incomplete, inconsistent and repeated details without estimating a leg", () => {
+    for (const invalid of [{ id: "" }, { pair: "USD for AUD" }, { bought: "" }, { bought: "US$0.00" },
+      { bought: "AU$55.00" }, { sold: "AU$100.00" }, { completed: "19/10/2026 02:10:11 AEST" }])
+      expect(() => parseWebullFundsExchanges([{ ...exchange, ...invalid }])).toThrow();
+    expect(() => parseWebullFundsExchanges([exchange, exchange])).toThrow();
   });
 });
 
