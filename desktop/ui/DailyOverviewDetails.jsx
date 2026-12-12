@@ -7,14 +7,27 @@ import { RecentCloseDates } from "./MarketQuotes";
 const digits = value => Math.round(value * 100) % 100 === 0 ? 0 : 2;
 const amount = (value, t) => Number.isFinite(value) ? aud(value, digits(value)) : t("overview.daily.unpriced");
 
-export function AssetComposition({ d, onDetails }) {
-  const { t } = useI18n();
+// Both the daily total and the adjacent composition panel must use the same priced subset.
+function composition(d) {
   const { cash, total } = d.valuation;
   const missingPrice = d.securities == null;
   const priced = d.rows.filter(row => row.type !== "cash" && Number.isFinite(row.audValue));
   const securities = missingPrice && priced.length ? priced.reduce((sum, row) => sum + row.audValue, 0) : d.securities;
   const reconciled = total > 0 && Number.isFinite(cash) && Number.isFinite(d.securities)
     && Math.abs(cash + d.securities - total) < 0.005;
+  return { cash, total, securities, missingPrice, reconciled };
+}
+
+export function assetMix(d, t) {
+  const { cash, total, securities, missingPrice, reconciled } = composition(d);
+  if (reconciled) return t("overview.daily.mixShares", { cash: pct(cash / total), securities: pct(securities / total) });
+  const value = n => Number.isFinite(n) ? aud(n, 2) : t("overview.daily.unpriced");
+  return t(missingPrice ? "overview.daily.mixPriced" : "overview.daily.mixAmounts", { cash: value(cash), securities: value(securities) });
+}
+
+export function AssetComposition({ d, onDetails }) {
+  const { t } = useI18n();
+  const { cash, total, securities, missingPrice, reconciled } = composition(d);
   const cashShare = reconciled ? cash / total : null;
   const amounts = [
     { name: t("overview.cashValue"), value: cash, share: cashShare },

@@ -4,7 +4,10 @@ import { Detail, useMainChartHeight, useRowKeys, useShell } from "./Shell";
 import { SecurityDetail, selectedSecurity } from "./Cockpit";
 import { HoldingEditor } from "./HoldingEditor";
 import { LineChart, seriesColor } from "./charts";
-import { PeriodControl } from "./FilterControls";
+import { valuationLag } from "../marketDays.js";
+import { assetMix } from "./DailyOverviewDetails";
+import { TotalInfo } from "./TotalInfo";
+import { PeriodControl, today } from "./FilterControls";
 import { FxCard, FxPanel, RecentCloseDates } from "./MarketQuotes";
 import { isCustom, periodLabel } from "./filters.js";
 import { periodPresets } from "../periods.js";
@@ -34,7 +37,8 @@ function Metric({ label, value, caption }) {
 function AssetTrend({ points, view, onViewChange, daily }) {
   const { t } = useI18n();
   const { aspect } = useShell();
-  const wideHeight = daily ? { min: 235, max: 360, below: 370 } : { min: 220, max: 235 };
+  // On short ultrawide displays, leave room for the asset mix without pushing the last holding off screen.
+  const wideHeight = daily ? { min: 200, max: 360, below: 370 } : { min: 220, max: 235 };
   const [fit, height] = useMainChartHeight(aspect === "21:9" ? wideHeight : { max: 360 });
   const gain = view === "gain";
   const series = gain
@@ -233,7 +237,6 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const points = period?.earliest ? d.points.filter((point) => point.date >= period.earliest) : d.points;
   const span = periodPresets.includes(preset) ? periodLabel(preset, t) : t("period.fallback");
   const market = d.currentMarket;
-  const valueLabel = market ? t("overview.currentValuation") : t("overview.totalAssets");
   const periodFx = d.breakdown?.parts.fx;
   const items = d.breakdown?.items ?? breakdownKeys.map((key) => ({ key, label: t(`overview.breakdown.${key}`), value: null }));
   const maxPart = Math.max(1, ...items.map((item) => Math.abs(item.value)));
@@ -257,9 +260,14 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
   const { total } = d.valuation;
   const daily = layout === "daily";
   const incomplete = daily ? total == null : market?.incomplete;
+  const partial = daily && incomplete;
+  const valueLabel = partial ? t("overview.daily.pricedSubtotal") : market ? t("overview.currentValuation") : t("overview.totalAssets");
+  const heroTerms = partial ? ["pricedSubtotal", "totalAssets"] : market ? ["currentValuation", "recentCloseChange"] : ["totalAssets", "closeChange"];
   const balance = aud(incomplete ? d.known : total, 2);
   const asOf = daily ? d.date : !market && d.today?.date;
-  const missingQuotes = daily && incomplete ? [...new Set(d.rows
+  const lag = daily && !filters.date && asOf ? valuationLag(asOf, Date.now()) : null;
+  const behind = Boolean(lag?.behind);
+  const missingQuotes = partial ? [...new Set(d.rows
     .filter(row => row.type !== "cash" && row.price == null)
     .map(row => row.ticker || row.symbol).filter(Boolean))] : [];
   const top = d.holdings.securities.filter((s) => s.value != null).slice(0, 5);
@@ -295,28 +303,35 @@ export function Overview({ d, onPage, filters, onFilters, run, layout = "classic
     lastHolding.current = null;
     setDetail({ kind: "assets" });
   };
+  const hero = (
+    <button
+      type="button"
+      className={"card kpi hero overview-total" + (partial ? " is-partial" : "")}
+      aria-label={t("overview.totalAssetsAria", { label: valueLabel, value: incomplete && !partial ? t("overview.incompleteSubtotal") + " " + balance : balance })}
+      aria-describedby={[dailyId, asOf && dailyId + "-date", daily && dailyId + "-mix"].filter(Boolean).join(" ")}
+      onClick={openAssets}
+    >
+      <span className="k overview-total-label">
+        <span>{valueLabel}</span>
+        {asOf && <time dateTime={asOf} id={dailyId + "-date"}
+          className={daily ? (behind ? "asof daily-behind" : "daily-date") : undefined}>
+          {!daily ? asOf : behind ? t("overview.daily.behind", { date: asOf.slice(0, 4) === today().slice(0, 4) ? asOf.slice(5) : asOf, days: lag.days })
+            : t("overview.daily.asOf", { date: asOf })}</time>}
+      </span>
+      <span className="v">{balance}</span>
+      <span className={daily ? "d daily-close-change" : "d"} id={dailyId}>
+        {partial ? <span className="asof daily-partial-notice">{t("overview.daily.incomplete")}
+          {missingQuotes.length > 0 && t("common.middot") + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span>
+          : incomplete ? <span>{t("overview.incompleteSubtotal")}</span> : market ?
+          <><Delta amount={market.recentCloseChange.total} rate={daily ? null : closeRate(total, market.recentCloseChange.total)} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
+          <><Delta amount={d.today?.change} rate={d.today?.twr} currency={daily} /> <span className="cap">{t("overview.closeChange")}</span></>}
+      </span>
+      {daily && <span className="daily-mix" id={dailyId + "-mix"}>{assetMix(d, t)}</span>}
+    </button>
+  );
   const panels = {
     breakdown,
-    total: (
-      <button
-        type="button"
-        className="card kpi hero overview-total"
-        aria-label={t("overview.totalAssetsAria", { label: valueLabel, value: incomplete ? t("overview.incompleteSubtotal") + " " + balance : balance })}
-        aria-describedby={asOf ? dailyId + " " + dailyId + "-date" : dailyId}
-        onClick={openAssets}
-      >
-        <span className="k overview-total-label">
-          <span>{valueLabel}</span>
-          {asOf && <time dateTime={asOf} id={dailyId + "-date"}>{daily ? t("overview.daily.asOf", { date: asOf }) : asOf}</time>}
-        </span>
-        <span className="v">{balance}</span>
-        <span className="d" id={dailyId}>
-          {incomplete ? <span>{t("overview.incompleteSubtotal")}{missingQuotes.length > 0 && " · " + t("overview.daily.missingQuotes", { symbols: missingQuotes.join(", ") })}</span> : market ?
-            <><Delta amount={market.recentCloseChange.total} rate={closeRate(total, market.recentCloseChange.total)} /> <span className="cap">{t("overview.recentCloseChange")}</span></> :
-            <><Delta amount={d.today?.change} rate={d.today?.twr} currency={false} /> <span className="cap">{t("overview.closeChange")}</span></>}
-        </span>
-      </button>
-    ),
+    total: daily ? <>{hero}<TotalInfo label={valueLabel} terms={heroTerms} /></> : hero,
     holdingsGain: (
       <Metric label={t("overview.holdingsGain")}
         value={d.holdings.openGain == null ? t("common.pending") : <Delta amount={d.holdings.openGain} />}

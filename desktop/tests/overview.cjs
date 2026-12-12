@@ -66,6 +66,27 @@ async function verifyLayoutChoice(app, page) {
   const total = page.locator(".overview-total .v");
   const gain = page.locator(".overview-trend .seg button").nth(1);
   assert.equal(await picker.inputValue(), "classic");
+  assert.equal(await page.locator(".hero-term, .daily-mix").count(), 0);
+  await picker.selectOption("daily");
+  await page.locator(".daily-composition").waitFor();
+  assert.equal(await page.locator(".daily-mix").innerText(), "现金 10.2% · 证券 89.8%");
+  assert.match(await page.locator(".daily-close-change").innerText(), /\+A\$280\.00.*\+0\.22%/);
+  assert.equal(await page.locator(".overview-total-label time").getAttribute("datetime"), "2026-10-30");
+  const info = page.locator(".hero-term");
+  await info.focus();
+  await page.keyboard.press("Enter");
+  const definition = page.locator(".term-pop");
+  await definition.waitFor();
+  assert.deepEqual(await definition.locator("h3").allTextContents(), ["总资产", "收盘变动"]);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches(".hero-term"));
+  await resizeContent(app, page, 3440, 1370);
+  await page.waitForFunction(() => {
+    const pane = document.querySelector(".overview").closest(".pane");
+    return pane.scrollHeight <= pane.clientHeight + 1;
+  });
+  await picker.selectOption("classic");
+  await resizeContent(app, page, 1024, 650);
   await scope.click();
   await page.getByRole("checkbox", { name: "Webull Australia" }).uncheck();
   await page.locator("dialog .primary").click();
@@ -80,6 +101,7 @@ async function verifyLayoutChoice(app, page) {
     for (const choice of ["daily", "classic"]) {
       await picker.selectOption(choice);
       assert.equal(await page.locator(".daily-assets").count(), choice === "daily" ? 1 : 0);
+      assert.equal(await page.locator(".daily-behind").count(), 0, "no stale warning for a chosen historical date");
       const breakdown = await page.locator(".overview-breakdown").boundingBox();
       const fx = await page.locator(".overview-fx").boundingBox();
       const gap = fx.y - (breakdown.y + breakdown.height);
@@ -278,6 +300,10 @@ async function verifyLayoutChoice(app, page) {
     const top = page.getByRole("region", { name: "前 5 大持仓" });
     await top.getByText("持仓估值待补，暂无法确定前五大持仓").waitFor();
     assert.equal(await top.locator(".concentration").count(), 0);
+    await page.locator(".overview-layout-picker select").selectOption("daily");
+    assert.equal(await page.locator(".overview-total-label > span").innerText(), "可估值小计");
+    assert.match(await page.locator(".daily-partial-notice").innerText(), /缺报价：NOPRICE/);
+    assert.doesNotMatch(await page.locator(".daily-mix").innerText(), /%/);
   } finally {
     if (app) await app.close();
     fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
