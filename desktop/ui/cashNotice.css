@@ -5,14 +5,14 @@
   gap: 8px 16px;
   padding: 10px 14px;
   margin: 10px 0;
-  border-left: 3px solid var(--warn);
   border-radius: 6px;
-  background: var(--surface2);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
   font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .cash-notice > div { flex: 1 1 280px; min-width: 0; }
 .cash-notice b, .cash-notice small { display: block; }
+.cash-notice b { color: var(--warn); }
 .cash-notice span { display: inline-block; margin-right: 16px; font-variant-numeric: tabular-nums; }
 .cash-notice small { color: var(--l2); font-size: 12px; }

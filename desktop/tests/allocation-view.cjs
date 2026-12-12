@@ -202,6 +202,10 @@ async function verifyCashReview(app, page, root, directory) {
   await page.getByLabel("估值日").fill(date);
   const notice = page.locator(".cash-notice");
   await notice.getByText(/USD -10/).waitFor();
+  assert.ok(await notice.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.borderInlineStartWidth === style.borderInlineEndWidth && el.scrollWidth <= el.clientWidth;
+  }), "The cash warning should fit the panel without a one-sided border");
   await page.locator(".ch-tmap").waitFor();
   await notice.getByRole("button", { name: "核对现金" }).click();
   await notice.getByRole("button", { name: "按结单补记换汇" }).click();
