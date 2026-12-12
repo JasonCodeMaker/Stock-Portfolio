@@ -104,6 +104,184 @@ test("historical allocation keeps a fund pending until the date of its cached co
   assert.equal(dated.exposure.rows.find((row) => row.ticker === "AAPL").viaEtfsAud.toFixed(2), "3255.00");
 });
 
+test("Webull AU corrects the original posting, resolves ANTD and values its USD cost and proceeds once", async (t) => {
+  const { db } = fixture(t);
+  const { createAccount, savePrice } = require("../out/ledger.cjs");
+  const { brokerReport } = require("../out/services.cjs");
+  const { publicListing } = require("../out/reviewMarket.cjs");
+  const account = createAccount(db, "Webull", "AUD");
+  const date = "2026-12-11";
+  const original = { broker: "webull", brokerRecordId: "w1", date: date + "T15:00:00Z", symbol: "ANTD",
+    activityType: "BUY", quantity: 1, unitPrice: 6.8755, fee: 0.01, currency: "AUD", exchangeMic: "XASX",
+    importRevision: "webull-listing-v2", comment: "Webull order w1" };
+  const sync = (report, commit = true) => batch(db, account, "webull", report, "Webull", commit);
+  await sync({ activities: [original] });
+  const posting = () => JSON.parse(db.prepare("SELECT data FROM sp_events WHERE json_extract(data,'$.sourceRecordId')='w1'").get().data);
+  const old = posting();
+  const calls = [], cashRows = [];
+  t.mock.method(network, "request", async ({ url, headers }) => {
+    const { pathname, hostname } = new URL(url);
+    calls.push(pathname);
+    const ok = (data, status = 200) => ({ status, body: JSON.stringify(data), headers: { date: "Fri, 11 Dec 2026 11:00:00 GMT" } });
+    if (hostname === "query1.finance.yahoo.com") {
+      assert.equal(headers, undefined);
+      assert.equal(pathname, "/v8/finance/chart/ANTD");
+      return ok({ chart: { result: [{ meta: { symbol: "ANTD", exchangeName: "NGM", currency: "USD",
+        instrumentType: "EQUITY", longName: "Direxion Daily Anthropic Bear 2X ETF" } }] } });
+    }
+    if (pathname.endsWith("/positions/list")) return ok([{ symbol: "ANTD", currency: "USD", quantity: "1", last_price: "8" }]);
+    if (pathname.endsWith("/balances/get")) return ok({ total_asset_currency: "AUD", total_market_value: "12.8",
+      total_cash_balance: "20", account_currency_assets: [{ currency: "AUD", cash_balance: "20" }] });
+    if (pathname.endsWith("/historical-orders/list")) return ok({ data: [{ client_order_id: "group", orders: [{
+      order_id: "w1", symbol: "ANTD", side: "BUY", status: "FILLED", filled_quantity: "1",
+      filled_price: "6.8755", filled_time: original.date, instrument_type: "STOCK",
+    }] }] });
+    if (pathname.endsWith("/orders/get")) return ok({ data: [{ order_id: "w1", commission: { actual_commission: "0.01" } }] });
+    if (pathname.endsWith("/profiles/list")) return ok({}, 403);
+    if (pathname.endsWith("/cash-activities/list")) return ok({ data: cashRows });
+    throw Error(pathname);
+  });
+  const fetchReport = () => brokerReport(db, "webull", null, { accountId: "demo", appKey: "key", appSecret: "secret", accessToken: "token" });
+  const report = await fetchReport();
+  assert.equal(calls.filter(path => path.endsWith("/positions/list")).length, 1);
+  assert.equal(report.valuation.positions[0].currency, "USD");
+  const preview = await sync(report, false);
+  assert.equal(preview.rows[0].status, "update");
+  assert.deepEqual(posting(), old);
+  const conflict = await sync({ activities: [{ ...report.activities[0], quantity: 2 }] });
+  assert.equal(conflict.unknown.length, 1);
+  assert.deepEqual(posting(), old);
+  const saved = await sync(report);
+  assert.equal(saved.webullFxCheck, true);
+  assert.equal(db.prepare("SELECT count(*) n FROM sp_corrections WHERE event=?").get(old.id).n, 1);
+  assert.deepEqual([saved.imported, saved.updated], [0, 1]);
+  assert.equal(posting().id, old.id);
+  assert.equal(posting().currency, "USD");
+  assert.equal((await sync(report)).updated, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM sp_events").get().n, 1);
+  const asset = db.prepare("SELECT * FROM sp_assets WHERE id=?").get(posting().assetId);
+  assert.deepEqual([asset.mic, asset.currency, asset.kind, publicListing(asset).symbol], ["XNAS", "USD", "ETF", "ANTD"]);
+  assert.equal(db.prepare("SELECT currency FROM sp_assets WHERE id=?").get(old.assetId).currency, "AUD");
+  savePrice(db, asset.id, date, "8", "close");
+  const holding = async () => (await dashboard(db, { date })).rows.find(r => r.ticker === "ANTD");
+  assert.equal((await holding()).audValue, null);
+  savePrice(db, "FX:AUD/USD", date, "0.625", "close");
+  const h = await holding();
+  assert.deepEqual([h.type, h.costLocal, h.costAud, h.audValue, h.gainAud], ["etf", 6.8855, 11.0168, 12.8, 1.7832]);
+  assert.equal(h.localCurrency, "USD");
+  assert.equal((await dashboard(db, { date })).rows.find(r => r.localCurrency === "USD" && r.type === "cash").rawQuantity, "-6.8855");
+  cashRows.push(
+    { date, activity_id: "fund", activity_type: "DEPOSIT", amount: 31.2, currency: "AUD" },
+    { date, activity_id: "fx", activity_type: "CURRENCY_EXCHANGE", from_currency: "AUD",
+      from_amount: "11.20", to_currency: "USD", to_amount: "6.8855" },
+    { date, activity_id: "settle", activity_type: "TRADE_SETTLEMENT", amount: "-6.8855", currency: "USD" },
+  );
+  const settled = await fetchReport();
+  assert.equal((await sync(settled)).imported, 3);
+  assert.equal((await sync(settled)).imported, 0);
+  const d = await dashboard(db, { date });
+  assert.deepEqual([d.valuation.cash, d.valuation.total, d.flows], [20, 32.8, 31.2]);
+  assert.equal(d.fx.accounts[0].exchanges[0].effectiveRate.toFixed(6), (11.2 / 6.8855).toFixed(6));
+  assert.equal(d.fx.accounts[0].exchanges[0].fees, 0);
+});
+
+test("a later Webull profile fills a missing US market on the original asset, preserving manual overrides", async t => {
+  const { db } = fixture(t);
+  const { createAccount } = require("../out/ledger.cjs");
+  const account = createAccount(db, "Webull", "AUD");
+  const sync = (r, commit = true) => batch(db, account, "webull", { activities: [r] }, "Webull", commit);
+  const date = "2026-11-23";
+  const trade = { broker: "webull", brokerRecordId: "x", symbol: "ABC", currency: "USD", importRevision: "webull-us-v3",
+    activityType: "BUY", unitPrice: 8, quantity: 1, date };
+  await sync(trade);
+  const asset = () => db.prepare("SELECT * FROM sp_assets").get();
+  const old = asset();
+  const improved = { ...trade, exchangeMic: "ARCX", instrumentType: "ETF", symbolName: "Example ETF" };
+  assert.equal((await sync(improved, false)).enriched, 1);
+  assert.equal(asset().mic, "");
+  assert.equal((await sync(improved)).enriched, 1);
+  assert.deepEqual([asset().id, asset().mic, asset().kind, asset().name], [old.id, "ARCX", "ETF", "Example ETF"]);
+  assert.equal((await sync(improved)).enriched, 0);
+  putPref(db, "portfolio-xray", "settings.v1", JSON.stringify({ typeOverrides: { [old.id]: "stock" } }));
+  assert.equal((await dashboard(db, { date })).rows.find(row => row.assetId === old.id).type, "stock");
+  const event = db.prepare("SELECT * FROM sp_events").get();
+  amendEvent(db, { id: event.id, account, date, prior: event.data, reason: "Manual", quantity: 2, price: 8 });
+  await sync(improved);
+  assert.equal(JSON.parse(db.prepare("SELECT data FROM sp_events").get().data).quantity, "2");
+});
+
+test("Webull CSV prioritises the stated trading date and otherwise dates timestamped US fills in New York", () => {
+  const header = "Order ID,Symbol,Side,Quantity,Price,Filled Time,Currency";
+  const fill = "a,ANTD,BUY,1,6.8755,2026-12-12T00:30:00Z,USD";
+  assert.equal(parseWebullCsv([header, fill].join("\n")).activities[0].date, "2026-12-11");
+  assert.equal(parseWebullCsv([header + ",Trade Date", fill + ",2026-12-10"].join("\n")).activities[0].date, "2026-12-10");
+});
+
+test("Webull CSV distinguishes two IVVs and refuses conflicting or missing market evidence", async (t) => {
+  const { db } = fixture(t);
+  const { createAccount } = require("../out/ledger.cjs");
+  const account = createAccount(db, "Webull", "AUD");
+  const report = parseWebullCsv([
+    "Order ID,Symbol,Side,Quantity,Price,Date,Market,Exchange,Security Type,Currency",
+    "a,IVV.AX,BUY,2,AU$71,2026-11-23,AU,ASX,ETF,AUD",
+    "b,IVV,BUY,0.5,US$650,2026-11-23,US,NYSE Arca,ETF,",
+    "c,IVV,SELL,0.25,US$660,2026-11-24,,ARCX,ETF,USD",
+    "d,IVV,BUY,1,200,2026-11-24,ASX,,,USD",
+    "e,IVV,BUY,1,200,2026-11-24,,,,",
+  ].join("\n"));
+  assert.deepEqual(report.unknown.map(r => r.line), [5, 6]);
+  assert.equal((await batch(db, account, "webull", report, "Webull.csv", true)).imported, 3);
+  const assets = db.prepare("SELECT * FROM sp_assets ORDER BY currency").all();
+  assert.deepEqual(assets.map(a => [a.symbol, a.currency, a.mic, a.kind]),
+    [["IVV", "AUD", "XASX", "ETF"], ["IVV", "USD", "ARCX", "ETF"]]);
+  const { savePrice } = require("../out/ledger.cjs");
+  savePrice(db, "FX:USD/AUD", "2026-11-23", "1.6", "close");
+  savePrice(db, "FX:USD/AUD", "2026-11-24", "1.5", "close");
+  const view = await dashboard(db, { date: "2026-11-24" });
+  assert.equal(view.cumulative.realised, 3.75);
+  const rows = view.rows.filter(r => r.ticker === "IVV");
+  assert.deepEqual(rows.map(r => [r.localCurrency, r.rawQuantity]).sort(), [["AUD", "2"], ["USD", "0.25"]]);
+});
+
+test("manual Webull settlement uses actual amounts and cannot inflate net contribution", async t => {
+  const { db } = fixture(t);
+  const { createAccount, savePrice } = require("../out/ledger.cjs");
+  const account = createAccount(db, "Webull", "AUD"), date = "2026-12-11";
+  savePrice(db, "FX:USD/AUD", date, "1.5", "close");
+  addManual(db, { account, date, type: "DEPOSIT", amount: "1200", currency: "AUD" });
+  const fx = { account, date, type: "FX_CONVERSION", currency: "AUD", amount: "1000", toCurrency: "USD", toAmount: "650", reference: "fx1" };
+  const id = addManual(db, fx);
+  assert.throws(() => addManual(db, fx));
+  assert.throws(() => addManual(db, { ...fx, reference: "fx2", toCurrency: "AUD" }));
+  const get = () => db.prepare("SELECT data FROM sp_events WHERE id=?").get(id).data;
+  const metadata = JSON.parse(get()).metadata;
+  assert.equal(metadata.fx.impliedRate, "0.65");
+  const fromBroker = ["OUT", "IN"].map((leg, i) => ({ date, broker: "webull", brokerRecordId: "cash:fx1:" + leg,
+    amount: i ? 650 : 1000, currency: i ? "USD" : "AUD", activityType: "TRANSFER_" + leg, symbol: "", metadata: { fx: metadata.fx } }));
+  const duplicate = await batch(db, account, "webull", { activities: fromBroker }, "Webull");
+  assert.deepEqual(duplicate.rows.map(row => row.status), ["review", "review"]);
+  const partial = { ...fromBroker[0], brokerRecordId: "partial", metadata: { fx: { rateSource: "single_leg" } } };
+  const skipped = await batch(db, account, "webull", { activities: [partial] }, "Webull", true);
+  assert.deepEqual([skipped.imported, skipped.unknown.length], [0, 1]);
+  const view = await dashboard(db, { date });
+  assert.equal(view.flows, 1200);
+  assert.equal(view.valuation.cash, 1175);
+  // Weight actual amounts within each direction, even without a market close for every trade.
+  addManual(db, { ...fx, amount: "250", toAmount: "150", reference: "fx-extra" });
+  addManual(db, { ...fx, amount: "100", currency: "USD", toAmount: "156", toCurrency: "AUD", fee: "1", reference: "reverse" });
+  const detail = (await dashboard(db, { date })).fx.accounts[0].exchanges;
+  assert.deepEqual(detail, [
+    { direction: "buy", count: 2, aud: 1250, usd: 800, grossRate: 1.5625, effectiveRate: 1.5625, difference: -50, fees: 0 },
+    { direction: "sell", count: 1, aud: 156, usd: 101, grossRate: 1.56, effectiveRate: 156 / 101, difference: 6, fees: 1.5 },
+  ]);
+  amendEvent(db, { ...fx, prior: get(), id, reason: "Statement", toAmount: "651" });
+  assert.equal((await dashboard(db, { date })).valuation.cash, 1156);
+  deleteActivity(db, { id, account, prior: get(), deleteGroup: true });
+  const afterDelete = await dashboard(db, { date });
+  assert.equal(afterDelete.valuation.cash, 1179.5);
+  assert.equal(afterDelete.rows.find(r => r.localCurrency === "USD").rawQuantity, "49");
+});
+
 test("Webull ASX IVV and NDQ with only ticker metadata automatically look through to companies", async (t) => {
   const { db } = fixture(t);
   const { createAccount, savePrice } = require("../out/ledger.cjs");
@@ -197,6 +375,92 @@ test("holdings, allocation and gains use the latest eligible quote, including in
   assert.equal(unquoted.costLocal, 1174);
 });
 
+test("IBKR and Webull keep execution prices separate and share portfolio FX across accounts and returns", async t => {
+  const { db } = fixture(t);
+  const { createAccount, savePrice } = require("../out/ledger.cjs");
+  const { portfolioReview, reviewDay } = require("../out/performance.cjs");
+  const ib = createAccount(db, "IBKR"), webull = createAccount(db, "Webull");
+  const start = "2026-11-20", buy = "2026-11-23", end = "2026-11-24";
+  const ids = [ib, webull];
+  for (const account of ids) addManual(db, { account, date: start, type: "DEPOSIT", currency: "AUD", amount: 200 });
+  const xml = `<FlexStatement fromDate="20261123" toDate="20261124" baseCurrency="AUD"><Trades>
+    <Trade assetCategory="CASH" symbol="USD.AUD" currency="AUD" ibExecID="fx" buySell="BUY"
+      quantity="100" tradePrice="1.51" proceeds="-151" netCash="-152" ibCommission="-1" ibCommissionCurrency="AUD" tradeDate="20261123" />
+    <Trade assetCategory="STK" symbol="XYZ" listingExchange="NYSE" currency="USD" ibExecID="buy" buySell="BUY"
+      quantity="1" tradePrice="50" tradeDate="20261123" reportDate="20261123" fxRateToBase="1.48"/>
+    </Trades><ConversionRates>
+    <ConversionRate reportDate="20261123" fromCurrency="USD" toCurrency="AUD" rate="1.49"/>
+    <ConversionRate reportDate="20261124" fromCurrency="USD" toCurrency="AUD" rate="1.58"/>
+    </ConversionRates></FlexStatement>`;
+  await batch(db, ib, "ibkr", detailedIbkr(xml), "Flex", true);
+  assert.throws(() => addManual(db, { account: ib, date: buy, type: "FX_CONVERSION",
+    currency: "AUD", amount: 151, toCurrency: "USD", toAmount: 100, fee: 1 }), /换汇/);
+  addManual(db, { account: webull, date: buy, type: "FX_CONVERSION", currency: "AUD", amount: 154, toCurrency: "USD", toAmount: 100 });
+  const csv = "Order ID,Symbol,Side,Quantity,Price,Date,Market,Exchange,Currency\nw1,XYZ,BUY,1,50,2026-11-23,US,NYSE,USD";
+  await batch(db, webull, "webull", parseWebullCsv(csv), "Webull", true);
+  const asset = db.prepare("SELECT id FROM sp_assets WHERE symbol='XYZ'").get().id;
+  for (const date of [buy, end]) savePrice(db, asset, date, 50, "close");
+  for (const date of [buy, end]) for (const index of ["SP500TR", "XNDX"])
+    db.prepare("INSERT INTO sp_benchmark_levels VALUES(?,?,?,?)").run(index, date, 100, "fixture");
+  const review = (selected = ids, from = buy) => portfolioReview(db, { ids: selected, from, to: end });
+  // A missing common series may use this account's dated report, never another account's rate.
+  assert.equal(reviewDay(db, { ids: [ib], date: end }).total, 206);
+  assert.equal(reviewDay(db, { ids: [webull], date: end }).total, null);
+  savePrice(db, "FX:USD/AUD", buy, 1.5, "Yahoo Finance", 10);
+  savePrice(db, "FX:AUD/USD", end, 0.625, "Yahoo Finance", 6);
+  const options = { ids, from: buy, to: end, current: true, now: Date.parse("2026-11-24T23:00:00Z") };
+  const d = await dashboard(db, options);
+  assert.deepEqual([d.valuation.total, d.portfolio.totalAud, d.valuation.cash, d.securities], [414, 414, 254, 160]);
+  assert.deepEqual(review().money, { start: 400, flows: 0, end: 414, gain: 14 });
+  assert.deepEqual(d.breakdown.parts, { unrealised: 0, realised: 0, income: 0, fees: -1, fx: 15 });
+  assert.deepEqual(review().breakdown, d.breakdown);
+  const accountFx = id => d.fx.accounts.find(row => row.id === id);
+  assert.deepEqual(accountFx(ib).exchanges, [
+    { direction: "buy", count: 1, aud: 152, usd: 100, grossRate: 1.51, effectiveRate: 1.52, difference: -1, fees: 1 },
+  ]);
+  assert.deepEqual(accountFx(webull).exchanges, [
+    { direction: "buy", count: 1, aud: 154, usd: 100, grossRate: 1.54, effectiveRate: 1.54, difference: -4, fees: 0 },
+  ]);
+  assert.equal(accountFx(ib).reportedRate.price, "1.58");
+  assert.equal(accountFx(webull).reportedRate, null);
+  const { saveBrokerValue } = require("../out/ledger.cjs");
+  saveBrokerValue(db, webull, { date: end, source: "Webull AU", base: "AUD", observedUsdAud: "1.53",
+    cash: { AUD: 46, USD: 50 }, cashTotal: 122.5, securities: 76.5,
+    positions: [{ symbol: "XYZ", currency: "USD", quantity: 1, price: 50 }] });
+  const brokerView = await dashboard(db, options);
+  assert.equal(brokerView.fx.accounts.find(row => row.id === webull).reportedRate.price, "1.53");
+  assert.equal(brokerView.fx.accounts.find(row => row.id === webull).reportedValue.nav, 199);
+  assert.equal(brokerView.valuation.total, 414);
+  assert.equal(compareStatement(db, { account: webull, date: end, cash: { AUD: 46, USD: 50 }, nav: 199,
+    positions: [{ symbol: "XYZ", currency: "USD", quantity: 1, mic: "XNYS" }] }).ok, true);
+  assert.equal(d.result.period.end, d.valuation.total);
+  assert.equal(d.holdings.cost, 160);
+  assert.equal(d.holdings.securities.length, 1);
+  assert.equal(d.holdings.openGain, 0);
+  assert.deepEqual([d.fx.exposureUsd, d.fx.impact, d.fx.periodDifference], [200, 20, 0]);
+  assert.deepEqual(d.currentMarket.recentCloseChange, { price: 0, fx: 20, total: 20 });
+  assert.equal((await dashboard(db, { ids, date: end })).today.change, 20);
+  for (const [id, total, periodFx] of [[ib, 208, 9], [webull, 206, 6]]) {
+    const single = await dashboard(db, { ...options, ids: [id] });
+    const fx = d.fx.accounts.find(a => a.id === id);
+    assert.deepEqual([fx.holdingsImpact, fx.cashImpact, fx.periodGain], [5, 5, periodFx]);
+    assert.equal(single.valuation.total, total);
+    assert.equal(single.summary.endValue, total);
+    assert.equal(review([id]).money.end, total);
+    assert.equal(d.byAccount.find(a => a.id === id).valuation.total, total);
+    assert.equal(review([id], end).breakdown.parts.fx, 10);
+  }
+  assert.equal(review(ids, end).metrics.portfolio.totalReturn.toFixed(8), (20 / 394).toFixed(8));
+  assert.equal(review(ids, end).breakdown.parts.fx, 20);
+  for (const index of ["SP500TR", "XNDX"])
+    assert.equal(review(ids, end).metrics[index].totalReturn.toFixed(8), (1.6 / 1.5 - 1).toFixed(8));
+  // Same date, opposite direction. Higher-priority manual evidence wins for both accounts.
+  savePrice(db, "FX:USD/AUD", end, 1.55, "Yahoo Finance", 10);
+  savePrice(db, "FX:AUD/USD", end, 0.5, "手工报价", 40);
+  assert.equal(review().money.end, 494);
+  assert.equal((await dashboard(db, options)).valuation.total, 494);
+});
+
 test("IBKR enriches a booked fill without changing its cash, uses separate execution and valuation rates, and isolates accounts", async (t) => {
   const { db } = fixture(t);
   const { createAccount, savePrice, saveBrokerValue } = require("../out/ledger.cjs");
@@ -234,9 +498,17 @@ test("IBKR enriches a booked fill without changing its cash, uses separate execu
   assert.deepEqual([event().id, event().comment, event().isUserModified], [old.id, "local note", true]);
   assert.deepEqual([event().quantity, event().unitPrice, event().fee], [old.quantity, old.unitPrice, old.fee]);
   const d = await view(ib), h = d.rows.find(r => r.assetId === old.assetId);
-  assert.deepEqual([h.rawQuantity, h.costAud, h.audValue, h.gainAud, d.cash], ["2", 31.92, 36.48, 4.56, 5]);
-  assert.deepEqual([Number(h.fx), h.fxDate, h.priceUpdatedAt, Number(h.price)], [1.52, friday, friday, 12]);
-  assert.match(h.fxSource, /IBKR/);
+  const { loadBook, accountSnapshot } = require("../out/flows.cjs");
+  const statementRow = () => {
+    const raw = loadBook(db);
+    return accountSnapshot(raw, raw.accounts.find(a => a.id === ib), saturday).rows.find(r => r.assetId === old.assetId);
+  };
+  const reported = statementRow();
+  assert.deepEqual([Number(reported.fx), reported.fxDate, reported.audValue], [1.52, friday, 36.48]);
+  assert.match(reported.fxSource, /IBKR/);
+  assert.deepEqual([h.rawQuantity, h.costAud, h.audValue, h.gainAud, d.cash], ["2", 33.6, 38.4, 4.8, 5]);
+  assert.deepEqual([Number(h.fx), h.fxDate, h.priceUpdatedAt, Number(h.price)], [1.6, saturday, friday, 12]);
+  assert.match(h.fxSource, /Yahoo/);
   const exchange = db.prepare("SELECT data FROM sp_events WHERE account=? AND json_extract(data,'$.activityType')='TRANSFER_OUT'").get(ib);
   assert.equal(JSON.parse(exchange.data).metadata.ibkrExecution.autoFx, true);
   const again = await run(xml(true), true);
@@ -247,18 +519,18 @@ test("IBKR enriches a booked fill without changing its cash, uses separate execu
   saveBrokerValue(db, ib, { date:saturday, base:"AUD", nav:"44", cashTotal:"5", cash:{AUD:"5",USD:"0"},
     positions:[{symbol:"XYZ",mic:"XNYS",currency:"USD",quantity:"2"}], source:"券商账户页面（手工核对）" });
   const reconciled = await view(ib);
-  assert.deepEqual([reconciled.total, reconciled.securities, reconciled.itemizedTotal, reconciled.valuationDifference], [44,36.48,41.48,2.52]);
-  assert.deepEqual(reconciled.valuation, { cash: 5, total: 41.48 });
-  assert.equal(reconciled.portfolio.totalAud, 41.48);
+  assert.deepEqual([reconciled.total, reconciled.securities, reconciled.itemizedTotal, reconciled.valuationDifference], [44,38.4,43.4,0.6]);
+  assert.deepEqual(reconciled.valuation, { cash: 5, total: 43.4 });
+  assert.equal(reconciled.portfolio.totalAud, 43.4);
   // A narrower export in a different base must preserve the verified historical AUD receipt.
   await run(xml(true).replace('baseCurrency="AUD"', 'baseCurrency="EUR"').replaceAll('fxRateToBase="1.5"', 'fxRateToBase="0.82"'), true);
   assert.equal(event().metadata.ibkrExecution.fxRateToBase, "1.5");
-  assert.equal((await view(ib)).holdings.securities[0].cost, 31.92);
+  assert.equal((await view(ib)).holdings.securities[0].cost, 33.6);
   const conflict = xml(true).replace("</ConversionRates>", '<ConversionRate reportDate="20261120" fromCurrency="USD" toCurrency="AUD" rate="1.55"/></ConversionRates>');
   assert.equal((await run(conflict)).priceWarnings.length, 1);
-  assert.equal(Number((await view(ib)).rows.find(r=>r.assetId===old.assetId).fx), 1.52);
+  assert.equal(Number(statementRow().fx), 1.52);
   await run(conflict, true);
-  assert.equal(Number((await view(ib)).rows.find(r=>r.assetId===old.assetId).fx), 1.5);
+  assert.equal(Number(statementRow().fx), 1.5);
   savePrice(db, "FX:USD/AUD", "2026-11-23", "1.62", "Yahoo Finance", 10);
   assert.equal(Number((await view(ib, "2026-11-23")).rows.find(r=>r.assetId===old.assetId).fx),1.62);
 });

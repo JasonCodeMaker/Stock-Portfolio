@@ -372,6 +372,7 @@ export function saveBrokerValue(db, accountId, input, write = true) {
     cashTotal,
     securities,
     nav,
+    ...(source === "Webull AU" && input.observedUsdAud && { observedUsdAud: money(input.observedUsdAud, true) }),
     observedAt: input.observedAt || null,
     unrealized: input.unrealized == null ? null : money(input.unrealized),
     approximatePnl: input.approximatePnl === true,

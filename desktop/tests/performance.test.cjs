@@ -474,6 +474,9 @@ test("the dashboard reports money put in, the gain on it and the cost of each ho
   assert.deepEqual([d.points[0].date, d.points[0].value, d.points[0].basis], ["2025-02-02", 0, 0]);
   near(d.points[1].basis, 3000);
   near(d.points.at(-1).basis, 2800);
+  assert.equal(d.points[0].netContributionRate, null);
+  near(d.points[1].netContributionRate, -15 / 3000);
+  near(d.points.at(-1).netContributionRate, 774 / 2800);
   // A year which began before the first record reads the same way instead of going blank.
   const year = await dashboard(db, { ids: [account], date: thursday, period: "ytd" });
   assert.deepEqual([year.start, year.pnl, year.flows], [monday, d.pnl, 2800]);
@@ -514,6 +517,20 @@ test("the dashboard reports money put in, the gain on it and the cost of each ho
   const unexplained = (await dashboard(db, { ids: [account], date: thursday })).rows.find((r) => r.ticker === "ABC");
   assert.notEqual(unexplained.rawQuantity, "15");
   assert.equal(unexplained.costAud, undefined);
+});
+
+test("a later USD quote never converts earlier income or misattributes a missing rate to FX", async t => {
+  const { db, ids, account, event, anchor, review } = fixture(t);
+  anchor(account, monday, { AUD: 100 });
+  const assetId = resolveAsset(db, { symbol: "XYZ", exchangeMic: "XNYS" }, "USD");
+  event(tuesday, "DIVIDEND", 10, { assetId, currency: "USD" });
+  savePrice(db, "FX:USD/AUD", wednesday, 1.6, "close");
+  const view = () => dashboard(db, { ids, from: tuesday, date: wednesday });
+  assert.equal((await view()).cumulative.dividends, null);
+  assert.equal(review(tuesday, wednesday).breakdown, null);
+  savePrice(db, "FX:USD/AUD", tuesday, 1.5, "close");
+  assert.equal((await view()).cumulative.dividends, 15);
+  assert.deepEqual(review(tuesday, wednesday).breakdown.parts, { unrealised: 0, realised: 0, income: 15, fees: 0, fx: 1 });
 });
 
 test("open positions translate native cost and gain with the valuation FX even without a purchase-day rate", async (t) => {

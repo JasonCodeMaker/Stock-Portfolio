@@ -247,6 +247,7 @@ function makeEvents(accountId, input, source, asset) {
   event.metadata.fx = {
     sourceCurrency: input.currency, destinationCurrency: input.to_currency,
     sourceAmount: input.amount, destinationAmount: input.to_amount,
+    impliedRate: new Decimal(input.to_amount).div(input.amount).toFixed(),
   };
   return [event, {
     ...event, id: fxLegId(id), activityType: "TRANSFER_IN", currency: input.to_currency, amount: input.to_amount,
@@ -346,9 +347,18 @@ export function importCustomCsv(db, id, text, commit = false) {
   return commit ? transaction(db, inspect) : inspect();
 }
 
+// A broker may omit conversions. Use the same linked, editable cash legs
+// for statement-backed manual FX on both broker and custom accounts.
+function manualAccount(db, accountId, type) {
+  if (type !== "FX_CONVERSION") return customAccount(db, accountId);
+  const row = account(db, accountId);
+  if (!row.active || row.mode !== "TRANSACTIONS") invalid("account", "account");
+  return row;
+}
+
 export function addCustomManual(db, args) {
   return transaction(db, () => {
-    const { id } = customAccount(db, args.account);
+    const { id } = manualAccount(db, args.account, args.type);
     const input = recordInput({
       record_id: String(args.reference ?? "").trim() || randomUUID(), date: args.date, type: args.type,
       currency: args.currency, symbol: args.symbol, mic: args.mic, asset_kind: args.kind,
@@ -370,13 +380,14 @@ export function addCustomManual(db, args) {
 
 export function amendCustomActivity(db, args) {
   return transaction(db, () => {
-    const { id: accountId } = customAccount(db, args.account);
+    const accountId = args.account;
     const find = db.prepare("SELECT data FROM sp_events WHERE id=? AND account=?");
     const row = find.get(args.id, accountId);
     if (!row || row.data !== args.prior) throw Error(tMain("svc.amendChangedReload"));
     const before = json(row.data, {});
     const saved = before.metadata?.customRecord;
     if (!saved || before.metadata?.customFxIncoming || !live(before)) throw Error(tMain("svc.activityAlreadyInactive"));
+    manualAccount(db, accountId, saved.type);
     const reason = String(args.reason ?? "").trim();
     if (!reason) invalid("reason", "reason");
     const changed = { ...saved, date: args.date, note: args.note };

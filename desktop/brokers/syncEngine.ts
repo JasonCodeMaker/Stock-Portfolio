@@ -11,6 +11,7 @@ import type {
   SyncPreview,
   SyncRunResult,
 } from "./types";
+import { WEBULL_ASX_REVISION, WEBULL_US_REVISION } from "./webullListings";
 import { IBKR_TRADE_DATE_REVISION } from "./ibkrFlex";
 
 const IMPORTED_KEYS_STORAGE = "sync.imported-record-keys.v3";
@@ -258,7 +259,8 @@ export async function previewSync(
       }
       seenSourceIdentities.add(identity);
       if (importedKeys.has(key)) continue;
-      const legacyImported = Boolean(activity.importRevision && importedKeys.has(legacySourceKey(activity, batch.accountId)));
+      const legacyImported = Boolean(activity.importRevision && importedKeys.has(identity)) ||
+        (activity.importRevision === WEBULL_US_REVISION && importedKeys.has(`${identity}:${WEBULL_ASX_REVISION}`));
       candidates.push({
         sourceKey: key,
         activity: toActivityImport(activity, batch.accountId, candidates.length + 1),
@@ -372,6 +374,13 @@ export async function previewSync(
       if (!activity.isValid || !candidate?.importRevision) return activity;
       if (candidate.preserveExisting) return activity;
       const existing = existingByAccount.get(activity.accountId) ?? [];
+
+      // A Webull listing revision must not run the cash migration matcher.
+      // Two CSV trades can have the same day, empty amount and empty comment.
+      if (candidate.importRevision === WEBULL_US_REVISION) {
+        if (activity.duplicateOfId || !candidate.legacyImported) return activity;
+        return migrationError(activity, "The linked Webull trade no longer exists.");
+      }
 
       if (candidate.importRevision === IBKR_TRADE_DATE_REVISION) {
         const match = existing.find((item) => item.id === activity.duplicateOfId);

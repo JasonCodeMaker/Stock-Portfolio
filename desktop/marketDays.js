@@ -138,18 +138,6 @@ export function marketCloseTime(date, market) {
   return utcNoon + dateOffset + (officialCloseMinute(date, market) - local.minute) * 60_000;
 }
 
-// How far a valuation date trails the closes the markets have completed by `time`. It is behind
-// once a market has completed two or more closes after it: a one-close lag while quotes come in
-// is normal and not worth a notice. days counts calendar days to the Brisbane date.
-export function valuationLag(date, time, markets = ["US", "ASX"]) {
-  const local = marketTime(time).date;
-  const behind = Boolean(date) && markets.some((market) => {
-    const { completed } = marketSession(time, market);
-    return date < closingDay(shiftDay(completed, -1), market);
-  });
-  return { behind, days: date ? Math.round((Date.parse(local) - Date.parse(date)) / dayMs) : null };
-}
-
 export function marketSession(time, market) {
   const { date, minute } = marketTime(time, market);
   if (market === "FX") {

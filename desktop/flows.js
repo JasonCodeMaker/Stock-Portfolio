@@ -177,11 +177,17 @@ function accountQuote(book, account, id, date, market, fallback) {
 }
 export function rate(book, ccy, date, account) {
   if (ccy === "AUD") return { price: "1", day: date, source: "AUD" };
-  const direct = price(book, "FX:" + ccy + "/AUD", date),
-    inv = price(book, "FX:AUD/" + ccy, date);
-  const market = direct && (!inv || direct.day >= inv.day) ? direct
-    : inv ? { ...inv, price: D(1).div(inv.price).toString() } : null;
-  return account ? accountQuote(book, account, "FX:" + ccy + "/AUD", date, "FX", market) : market;
+  const prices = book.portfolioRates ?? book.prices;
+  const direct = last(prices.get("FX:" + ccy + "/AUD"), date),
+    inv = last(prices.get("FX:AUD/" + ccy), date);
+  // Compare evidence before inverting. A same-day manual AUD/USD must also beat USD/AUD.
+  const useDirect = direct && (!inv || direct.day > inv.day ||
+    (direct.day === inv.day && direct.priority >= inv.priority));
+  const market = useDirect ? direct : inv ? { ...inv, price: D(1).div(inv.price).toFixed() } : null;
+  // Portfolio valuations (including historical flows) share the daily series. Raw ledger
+  // reconciliation retains the reporting account's quote and cannot lend it to another account.
+  if (!account || (book.portfolioRates && market)) return market;
+  return accountQuote(book, account, "FX:" + ccy + "/AUD", date, "FX", market);
 }
 export function posting(e) {
   const amount = D(e.amount).abs(),
@@ -375,12 +381,11 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
     if (mark?.price != null && D(mark.price).gt(0) && (!q || q.day <= broker.day))
       q = { price: mark.price, day: broker.day, source: broker.source };
     let fx = rate(book, ccy, date, acc.id);
-    if (mark?.fx && (!fx || fx.day <= broker.day))
+    if (ccy !== "AUD" && mark?.fx && (!fx || (!book.portfolioRates && fx.day <= broker.day)))
       fx = { price: mark.fx, day: broker.day, source: broker.source };
-    if (book.live) {
-      if (asset) q = listingQuote(book.live, asset, q);
-      if (ccy === "USD") fx = book.live.fx ?? fx;
-    }
+    if (!book.portfolioRates && ccy === "USD" && broker?.day === date && broker.observedUsdAud)
+      fx = { price: broker.observedUsdAud, day: date, source: "Webull AU" };
+    if (book.live && asset) q = listingQuote(book.live, asset, q);
     const local = q ? quantity.mul(q.price) : null,
       aud = local && fx ? local.mul(fx.price) : null;
     const kind = isCash ? "cash" : "securities";
@@ -408,7 +413,7 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
         : null,
       asset && (overrides[asset.id] || overrides[asset.instrument_key]),
     );
-    if (!isCash && !item.etfKey && asset?.kind === "ETF") throw Error(tMain("flows.unknownEtf"));
+    if (item.type === "etf" && !item.etfKey) throw Error(tMain("flows.unknownEtf"));
     rows.push({
       ...item,
       audValue: aud?.toNumber() ?? null,
@@ -496,6 +501,10 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
 }
 export const accountSnapshot = snapshot;
 
+function knownAmount(values) {
+  return values.some(v => v == null) ? null : values.reduce((n, value) => n.plus(value), D(0)).toNumber();
+}
+
 function summarizeHoldings(rows, closedIncome) {
   const groups = Map.groupBy(
     rows.filter((r) => r.type !== "cash"),
@@ -524,9 +533,8 @@ function summarizeHoldings(rows, closedIncome) {
       knownGain = knownGain.plus(gain);
       count++;
     }
-    const past = closedIncome.get(key);
-    const cumulativeGain = gain == null ? null : D(gain).plus(total("realised")).plus(total("dividends"))
-      .plus(past ?? 0).toNumber();
+    const past = closedIncome.has(key) ? closedIncome.get(key) : 0;
+    const cumulativeGain = knownAmount([gain, total("realised"), total("dividends"), past]);
     securities.push({
       key,
       ticker,
@@ -882,6 +890,63 @@ function asStored(book, accounts, date) {
   }
   return accounts.length ? total.toNumber() : null;
 }
+// Derive each account's actual AUD per USD from paired ledger cash postings. Webull's
+// spread is in the amounts. A separate IBKR commission changes the net leg in its currency.
+// Keep buying and selling separate, and never assign a cash conversion to an unrelated fill.
+function exchangeSummary(book, account, from, to) {
+  const trades = (book.byAccount.get(account) || [])
+    .filter(({ current: e, day }) => day >= from && day <= to && live(e) && e.metadata?.fx)
+    .map(r => r.current);
+  const totals = new Map();
+  let incomplete = false;
+  for (const [id, legs] of groupBy(trades, "group")) {
+    const usd = legs.find(e => e.currency === "USD"), aud = legs.find(e => e.currency === "AUD");
+    if (!usd && !aud) continue;
+    if (!id || legs.length !== 2 || !usd || !aud || dayOf(usd.date) !== dayOf(aud.date) || usd.activityType === aud.activityType ||
+        !legs.every(e => ["TRANSFER_IN", "TRANSFER_OUT"].includes(e.activityType) && D(e.amount).gt(0))) {
+      incomplete = true;
+      continue;
+    }
+    const buy = usd.activityType === "TRANSFER_IN";
+    const netAud = posting(aud).cash.mul(buy ? -1 : 1), netUsd = posting(usd).cash.mul(buy ? 1 : -1);
+    if (!netAud.gt(0) || !netUsd.gt(0)) {
+      incomplete = true;
+      continue;
+    }
+    const direction = buy ? "buy" : "sell";
+    const row = totals.get(direction) || {
+      count: 0, aud: D(0), usd: D(0), grossAud: D(0), grossUsd: D(0), difference: D(0), fees: D(0),
+    };
+    // Attribute each execution against its own day's close. The difference includes
+    // timing as well as spread. It is already reflected in P&L and is not a new charge.
+    const date = dayOf(usd.date);
+    const reference = rate(book, "USD", date);
+    if (reference?.day === date) {
+      const delta = D(usd.amount).mul(reference.price).minus(aud.amount).mul(buy ? 1 : -1);
+      row.difference = row.difference?.plus(delta);
+      const net = netUsd.mul(reference.price).minus(netAud).mul(buy ? 1 : -1);
+      row.fees = row.fees?.plus(delta.minus(net));
+    } else {
+      row.difference = row.fees = null;
+    }
+    row.count++;
+    row.aud = row.aud.plus(netAud);
+    row.usd = row.usd.plus(netUsd);
+    row.grossAud = row.grossAud.plus(aud.amount);
+    row.grossUsd = row.grossUsd.plus(usd.amount);
+    totals.set(direction, row);
+  }
+  return {
+    exchanges: ["buy", "sell"].filter(key => totals.has(key)).map(direction => {
+      const { count, aud, usd, grossAud, grossUsd, difference, fees } = totals.get(direction);
+      return { direction, count, aud: aud.toNumber(), usd: usd.toNumber(),
+        grossRate: grossAud.div(grossUsd).toNumber(), effectiveRate: aud.div(usd).toNumber(),
+        difference: difference?.toNumber() ?? null, fees: fees?.toNumber() ?? null };
+    }),
+    incomplete,
+  };
+}
+
 // Attribute each account over the portfolio's effective closes, even when an individual
 // account already has a newer close. Its own transfers cross its account boundary.
 function accountPeriodFx(context, summary, { from, to }) {
@@ -899,18 +964,7 @@ function accountPeriodFx(context, summary, { from, to }) {
     if (point.flow == null) return null;
     gain = gain.minus(point.flow);
   }
-  return gainBreakdown(context, { origin: from, valuedThrough: to, gain: gain.toNumber() }).parts.fx;
-}
-
-// How far a confirmed broker statement covers the account on the valuation date. A record change
-// or an import that needs review opens a check on its day, which reopens every statement from then on.
-export function reconciliationStatus(book, account, date) {
-  const checks = book.issues.filter((issue) => issue.account === account && issue.day <= date);
-  const reopened = checks.map((issue) => issue.day).sort()[0];
-  const statement = (book.statements.get(account) ?? [])
-    .filter((s) => s.day <= date && (!reopened || s.day < reopened))
-    .at(-1);
-  return { reconciledThrough: statement?.day ?? null, checkPending: checks.length > 0, checkCount: checks.length };
+  return gainBreakdown(context, { origin: from, valuedThrough: to, gain: gain.toNumber() })?.parts.fx ?? null;
 }
 
 export async function dashboard(db, options = {}) {
@@ -936,8 +990,8 @@ export async function dashboard(db, options = {}) {
   const summary = context && measure(context);
   // The same breakdown as the return review shows for this period.
   const breakdown = context && gainBreakdown(context, summary);
-  if (now != null && closes)
-    book.live = { now, historical: closes, fx: rate(closes, "USD", date) };
+  if (closes) book.portfolioRates = closes.prices;
+  if (now != null && closes) book.live = { now, historical: closes };
   const current = combined(book, selected, date, settings);
   // The period figures stand as of the engine's latest valued close, as on the review page.
   const result = (accounts, total, s) => ({
@@ -952,15 +1006,10 @@ export async function dashboard(db, options = {}) {
     pnl = overall.period?.gain ?? null;
   const periodFxByAccount = new Map();
   const closedIncome = new Map();
-  // The last sync or file import that changed each account's records.
-  const recordsUpdated = new Map(
-    db.prepare("SELECT account, MAX(created) created FROM sp_batches GROUP BY account").all().map((r) => [r.account, r.created]),
-  );
   for (const view of current.accounts) {
     const acc = selected.find((a) => a.id === view.id);
     view.balanceDate = [book.byAccount, book.anchors, book.brokerValues, book.evidence, book.archived, book.statements]
       .map((data) => last(data.get(acc.id), date)?.day).filter(Boolean).sort().at(-1) || null;
-    Object.assign(view, reconciliationStatus(book, acc.id, date), { recordsUpdated: recordsUpdated.get(acc.id) ?? null });
     const accountContext = ids.length > 1 && context ? reviewContext(closes, [acc.id]) : context;
     const accountSummary = ids.length > 1 && accountContext ? measure(accountContext) : summary;
     view.result = result([acc], view.total, accountSummary);
@@ -971,7 +1020,7 @@ export async function dashboard(db, options = {}) {
     const lots = costBasis(book, acc, date);
     // Cumulative realised gain and dividends since the account's first record, sold-out securities included.
     const income = cumulativeIncome(book, acc, date);
-    const amount = (assetId, field) => income.get(assetId)?.[field].toNumber() ?? 0;
+    const amount = (assetId, field) => income.has(assetId) ? income.get(assetId)[field]?.toNumber() ?? null : 0;
     const held = new Set();
     for (const row of view.rows)
       if (row.type !== "cash") {
@@ -979,7 +1028,7 @@ export async function dashboard(db, options = {}) {
         row.realised = amount(row.assetId, "realised");
         row.dividends = amount(row.assetId, "dividends");
       }
-    const total = (field) => [...income.values()].reduce((n, r) => n.plus(r[field]), D(0)).toNumber();
+    const total = (field) => knownAmount([...income.values()].map(r => r[field]));
     view.cumulative = {
       realised: total("realised"),
       dividends: total("dividends"),
@@ -996,7 +1045,7 @@ export async function dashboard(db, options = {}) {
       const asset = book.assets.get(item.assetId);
       if (!asset) continue;
       const key = JSON.stringify([canonicalIdentity(asset).key || "asset:" + asset.id, asset.currency]);
-      closedIncome.set(key, (closedIncome.get(key) ?? D(0)).plus(item.realised).plus(item.dividends));
+      closedIncome.set(key, knownAmount([closedIncome.has(key) ? closedIncome.get(key) : 0, item.realised, item.dividends]));
     }
     for (const row of view.rows) {
       const l = lots.get(row.assetId);
@@ -1034,6 +1083,8 @@ export async function dashboard(db, options = {}) {
       value: p.value,
       basis: basis?.toNumber() ?? null,
       invested: funding ? invested.toNumber() : null,
+      netContributionRate:
+        funding && invested.gt(0) && p.value != null ? D(p.value).minus(invested).div(invested).toNumber() : null,
       gain: p.value != null && basis && p.date <= summary.valuedThrough ? D(p.value).minus(basis).toNumber() : null,
     };
   });
@@ -1079,7 +1130,17 @@ export async function dashboard(db, options = {}) {
   const periodStart = summary && rate(closes, "USD", summary.origin);
   fx.periodEnd = summary && rate(closes, "USD", summary.valuedThrough ?? summary.period.to);
   fx.periodRateChange = periodStart && fx.periodEnd ? D(fx.periodEnd.price).div(periodStart.price).minus(1).toNumber() : null;
-  for (const row of fx.accounts) row.periodGain = periodFxByAccount.get(row.id) ?? null;
+  fx.from = summary?.period.from ?? end;
+  fx.to = end;
+  for (const row of fx.accounts) {
+    row.periodGain = periodFxByAccount.get(row.id) ?? null;
+    Object.assign(row, exchangeSummary(book, row.id, fx.from, fx.to));
+    row.reportedRate = last(book.brokerPrices.get(row.id)?.get("FX:USD/AUD"), end);
+    const value = last(book.brokerValues.get(row.id), end);
+    if (value?.observedUsdAud && (!row.reportedRate || row.reportedRate.day <= value.day))
+      row.reportedRate = { day: value.day, price: value.observedUsdAud, source: value.source, inferred: true };
+    row.reportedValue = value ? { day: value.day, source: value.source, nav: Number(value.nav) } : null;
+  }
   // A transfer between selected accounts can spend a closing date in transit. Its FX
   // belongs to the portfolio during that interval and to neither individual account.
   fx.periodDifference = breakdown && fx.accounts.every((row) => row.periodGain != null)
@@ -1153,7 +1214,7 @@ export async function dashboard(db, options = {}) {
     fx,
     // Cumulative realised gain and dividends of the selected accounts, sold-out securities included.
     cumulative: Object.fromEntries(
-      ["realised", "dividends"].map((k) => [k, current.accounts.reduce((n, a) => n.plus(a.cumulative[k]), D(0)).toNumber()]),
+      ["realised", "dividends"].map((k) => [k, knownAmount(current.accounts.map(a => a.cumulative[k]))]),
     ),
     quantityReports: [...book.reported].flatMap(([account, assets]) =>
       [...assets].flatMap(([asset, reports]) =>

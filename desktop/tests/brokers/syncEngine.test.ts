@@ -517,6 +517,7 @@ describe("runSync", () => {
         order_id: "order-1",
         client_order_id: "group-1",
         symbol: "IVV",
+        market: "AU",
         side: "BUY",
         status: "FILLED",
         filled_quantity: "1",

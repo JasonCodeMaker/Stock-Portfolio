@@ -12,8 +12,6 @@ async function resizeContent(app, page, width, height) {
     document.documentElement.dataset.aspect === aspect &&
     Math.abs(innerWidth - w / zoom) <= 2 && Math.abs(innerHeight - h / zoom) <= 2,
     { w: dipWidth, h: dipHeight, aspect: next.aspect, zoom: next.zoomFactor });
-  // The new size can be visible a frame before the page has handled its resize event; let that frame pass.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   return next;
 }
 

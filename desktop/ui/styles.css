@@ -523,24 +523,6 @@ summary {
 }
 .import-preview { scroll-margin-top: 12px; }
 .import-preview:focus { outline: none; }
-.import-impact {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px 24px;
-  padding: 15px 18px;
-  border-left: 3px solid var(--green);
-  border-radius: 6px;
-  background: var(--surface2);
-}
-.import-impact h3 {
-  margin: 0;
-  color: var(--deep);
-  font-size: 20px;
-  line-height: 1.4;
-}
-.import-impact p { margin: 4px 0 0; }
 .import-decisions, .import-account header, .import-difference {
   display: flex;
   flex-wrap: wrap;
@@ -586,8 +568,7 @@ summary {
 }
 .delta i {
   font-style: normal;
-  /* Small enough to stay a mark beside the figure, never under 9px in 12–14px rows. */
-  font-size: max(0.62em, 9px);
+  font-size: 0.62em;
   transform: translateY(-0.12em);
 }
 .delta em {
@@ -601,10 +582,6 @@ summary {
 .kpi .delta i {
   display: inline-block;
   margin-inline-end: 3px;
-}
-/* A KPI that is only a rate keeps the figure weight; the lighter em is for a rate after an amount. */
-.kpi .v .delta.rate-only em {
-  font-weight: inherit;
 }
 th.num,
 td.num,

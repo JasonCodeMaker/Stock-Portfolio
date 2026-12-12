@@ -4,7 +4,7 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 const { randomBytes } = require("node:crypto");
 const { createAccount, createBook, resolveAsset, savePrice, saveBrokerValue } = require("../out/ledger.cjs");
 const { dashboard } = require("../out/flows.cjs");
-const { marketCloseTime, marketSession, marketTime, valuationLag } = require("../out/marketDays.cjs");
+const { marketCloseTime, marketSession, marketTime } = require("../out/marketDays.cjs");
 const { refreshCloses } = require("../out/reviewMarket.cjs");
 
 const time = (value) => Date.parse(value);
@@ -37,21 +37,6 @@ function fixture(t) {
   }
   return { db, a, b, au, us };
 }
-
-test("a valuation date is behind once a market has completed two closes after it", () => {
-  // Thursday 10 December, noon in Brisbane: the latest completed US and ASX closes are Wednesday's.
-  const thursday = time("2026-12-10T02:00:00Z");
-  assert.deepEqual(valuationLag("2026-10-30", thursday), { behind: true, days: 41 });
-  assert.deepEqual(valuationLag("2026-12-09", thursday), { behind: false, days: 1 });
-  // One close missing while quotes come in is normal.
-  assert.deepEqual(valuationLag("2026-12-08", thursday), { behind: false, days: 2 });
-  assert.deepEqual(valuationLag("2026-12-07", thursday), { behind: true, days: 3 });
-  // Monday morning in Brisbane: Friday is still the latest close, so Thursday is one close behind.
-  const monday = time("2026-12-07T00:00:00Z");
-  assert.equal(valuationLag("2026-12-03", monday).behind, false);
-  assert.deepEqual(valuationLag("2026-12-02", monday), { behind: true, days: 5 });
-  assert.deepEqual(valuationLag(null, monday), { behind: false, days: null });
-});
 
 test("market-local sessions distinguish the ASX auction, US premarket, DST and an early close", () => {
   assert.equal(marketSession(time("2026-11-23T05:08Z"), "ASX").phase, "auction");

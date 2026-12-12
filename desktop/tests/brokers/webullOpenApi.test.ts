@@ -13,6 +13,19 @@ import {
 } from "../../brokers/webullOpenApi";
 
 describe("Webull OpenAPI", () => {
+  it("infers a Webull observation only when both AUD totals agree with currency balances", async () => {
+    const rows = [{ currency: "AUD", cash_balance: "32", market_value: "80" },
+      { currency: "USD", cash_balance: "10", market_value: "100" }];
+    const balance = { total_asset_currency: "AUD", total_cash_balance: "47.30", total_market_value: "233", account_currency_assets: rows };
+    const read = () => fetchWebullAccountValue({ request: async () => response(balance) }, CREDENTIALS, []);
+    expect((await read()).observedUsdAud).toBe("1.53");
+    balance.total_cash_balance = "47.9";
+    expect((await read()).observedUsdAud).toBeUndefined();
+    balance.total_cash_balance = "47.3";
+    rows.push({ currency: "HKD", cash_balance: "50", market_value: "0" });
+    expect((await read()).observedUsdAud).toBeUndefined();
+  });
+
   it("reads AUD account totals and native marks and dates them when observed in Australia", async () => {
     const requests: Parameters<WebullNetwork["request"]>[0][] = [];
     const network: WebullNetwork = {
@@ -70,20 +83,20 @@ describe("Webull OpenAPI", () => {
   it("converts only completed orders into transaction activities", () => {
     const activities = parseWebullOrderHistory([
       { client_order_id: "group-1", orders: [
-        { order_id: "order-1", symbol: "AAPL", side: "BUY", status: "FILLED", filled_quantity: "2", filled_price: "190.25", filled_time_at: "2026-08-20T01:02:03.000Z" },
+        { order_id: "order-1", symbol: "AAPL", currency: "USD", side: "BUY", status: "FILLED", filled_quantity: "2", filled_price: "190.25", filled_time_at: "2026-08-20T01:02:03.000Z" },
         { order_id: "order-2", symbol: "MSFT", side: "SELL", status: "CANCELLED", filled_quantity: "0", filled_price: "0", place_time_at: "2026-08-20T01:02:03.000Z" },
       ] },
     ]);
     expect(activities).toHaveLength(1);
-    expect(activities[0]).toMatchObject({ brokerRecordId: "order-1", activityType: "BUY", symbol: "AAPL", quantity: 2, unitPrice: 190.25, currency: "AUD" });
+    expect(activities[0]).toMatchObject({ brokerRecordId: "order-1", activityType: "BUY", symbol: "AAPL", quantity: 2, unitPrice: 190.25, currency: "USD" });
   });
 
-  it("imports an unqualified order as its ASX listing so Yahoo does not price the US ticker", () => {
+  it("uses the AUD position to identify an unqualified ASX order so Yahoo does not price the US ticker", () => {
     const [activity] = parseWebullOrderHistory([
       { client_order_id: "group-1", orders: [
         { order_id: "order-1", symbol: "IVV", side: "BUY", status: "FILLED", filled_quantity: "1", filled_price: "71.33", filled_time_at: "2026-09-01T05:01:35.000Z" },
       ] },
-    ]);
+    ], [{ symbol: "IVV", currency: "AUD" }]);
     expect(activity).toMatchObject({
       symbol: "IVV",
       exchangeMic: "XASX",
@@ -99,7 +112,7 @@ describe("Webull OpenAPI", () => {
       { client_order_id: "group-1", orders: [
         { order_id: "order-1", symbol: "IVV", side: "BUY", status: "FILLED", filled_quantity: "1", filled_price: "71.33", filled_time_at: "2026-09-01T05:01:35.000Z" },
       ] },
-    ]);
+    ], [{ symbol: "IVV", currency: "AUD" }]);
     expect(activity.importRevision).toBe("webull-listing-v2");
   });
 
@@ -111,7 +124,7 @@ describe("Webull OpenAPI", () => {
     ]);
     expect(activity).toMatchObject({ symbol: "AAPL", quoteCcy: "USD", currency: "USD", providerSymbol: "AAPL" });
     expect(activity.exchangeMic).toBeUndefined();
-    expect(activity.importRevision).toBeUndefined();
+    expect(activity.importRevision).toBe("webull-us-v3");
   });
 
   it("does not append a second listing suffix to a symbol Webull already qualified", () => {
@@ -160,6 +173,7 @@ const FILLED_ORDER_GROUPS = [{
     order_id: "order-1",
     client_order_id: "group-1",
     symbol: "IVV",
+    market: "AU",
     side: "BUY",
     status: "FILLED",
     filled_quantity: "1",
@@ -188,6 +202,96 @@ function routedNetwork(routes: Array<[string, () => NetworkResponse]>): { networ
 }
 
 const CREDENTIALS = { appKey: "key-1", appSecret: "secret-1", accessToken: "token-1", accountId: "account-1" };
+
+it("resolves a Webull US ETF fill without an order currency from the position and instrument profile", async () => {
+  const { network } = routedNetwork([
+    ["/historical-orders/list", () => response({ data: [{ client_order_id: "group", orders: [{
+      order_id: "trade", client_order_id: "group", symbol: "ANTD", side: "BUY", status: "FILLED", instrument_type: "EQUITY",
+      filled_quantity: "1", filled_price: "6.8755", filled_time_at: "2026-12-11T15:00:00Z",
+    }] }] })],
+    ["/orders/get", () => response({ data: [{ order_id: "trade" }] })],
+    ["/positions/list", () => response([{ symbol: "ANTD", currency: "USD", quantity: "1" }])],
+    ["/stocks/profiles/list", () => response({ data: [{
+      symbol: "ANTD", category: "US_STOCK", sub_category: "ETF", currency: "USD", exchange_code: "NSQ",
+      name: "Direxion Daily Anthropic Bear 2X ETF",
+    }] })],
+    ["cash-activities/list", () => response({ data: [] })],
+  ]);
+  const report = await fetchWebullReport(network, CREDENTIALS);
+  expect(report.activities[0]).toMatchObject({
+    instrumentType: "ETF", symbolName: "Direxion Daily Anthropic Bear 2X ETF",
+    providerSymbol: "ANTD", currency: "USD", quoteCcy: "USD", exchangeMic: "XNAS", unitPrice: 6.8755,
+  });
+});
+
+describe("Webull market evidence", () => {
+  const fill = { order_id: "o1", symbol: "IVV", side: "BUY", status: "FILLED", filled_quantity: "0.15",
+    filled_price: "500", filled_time: "2026-11-23T16:00:00.000Z" };
+  const dual = [{ symbol: "IVV", currency: "AUD", instrument_id: "a" }, { symbol: "IVV", currency: "USD", instrument_id: "b" }];
+
+  it("uses the Webull US 20:00 ET trade-date boundary in winter and summer and preserves fill time", () => {
+    const [late, night, summer, explicit] = parseWebullOrderHistory([
+      { ...fill, currency: "USD", filled_time: "2026-12-12T00:59:59Z" },
+      { ...fill, currency: "USD", filled_time: "2026-12-15T01:00:00Z" },
+      { ...fill, currency: "USD", filled_time: "2026-08-20T00:00:00Z" },
+      { ...fill, currency: "USD", filled_time: "2026-12-12T00:00:00Z", trade_date: "2026-12-10" },
+    ]);
+    expect([late, night, summer, explicit].map(r => r.date.slice(0, 10))).toEqual([
+      "2026-12-11", "2026-12-15", "2026-08-20", "2026-12-10",
+    ]);
+    expect(late.metadata?.webullFilledAt).toBe("2026-12-12T00:59:59Z");
+  });
+
+  it("keeps mixed-market trades separate and never assigns an ambiguous ticker by default", () => {
+    expect(parseWebullOrderHistory([fill])).toEqual([]);
+    expect(parseWebullOrderHistory([fill], dual)).toEqual([]);
+    expect(parseWebullOrderHistory([{ ...fill, symbol: "IVV.AX", currency: "USD" }], dual)).toEqual([]);
+    expect(parseWebullOrderHistory([{ ...fill, instrument_id: "b" }], dual)[0]).toMatchObject({
+      symbol: "IVV", currency: "USD", quantity: 0.15,
+    });
+    expect(parseWebullOrderHistory([{ ...fill, market: "AU" }], dual)[0]).toMatchObject({ providerSymbol: "IVV.AX" });
+    expect(parseWebullOrderHistory([{ ...fill, instrument_type: "OPTION", currency: "USD" }])).toEqual([]);
+  });
+
+  it("joins closed positions by instrument ID and isolates another IVV with the same ticker", () => {
+    const trades = parseWebullOrderHistory([
+      { ...fill, instrument_id: "us", currency: "USD" },
+      { ...fill, instrument_id: "us", side: "SELL", order_id: "sale" },
+      { ...fill, instrument_id: "other", order_id: "ambiguous" },
+    ], [{ symbol: "IVV", currency: "AUD" }]);
+    expect(trades.map(r => [r.brokerRecordId, r.currency])).toEqual([["o1", "USD"], ["sale", "USD"]]);
+    expect(parseWebullOrderHistory([{ ...fill, currency: "USD", instrument_id: "a" }], dual)).toEqual([]);
+  });
+
+  it("uses order details for a sold US share class, including fees, even without positions", async () => {
+    const { network, urls } = routedNetwork([
+      ["/historical-orders/list", () => response({ data: [{ client_order_id: "client", orders: [
+        { ...fill, symbol: "BRK.B", side: "SELL" },
+      ] }] })],
+      ["/orders/get", () => response({ orders: [{ order_id: "o1", trade_currency: "USD",
+        fees: [{ type: "REG", actual_value: "0.02" }] }] })],
+      ["/stocks/profiles/list", () => response({ data: [{ symbol: "BRK.B", sub_category: "COMMON_STOCK", currency: "USD",
+        name: "Berkshire Hathaway Inc.", exchange_code: "NYS" }] })],
+      ["cash-activities/list", () => response({ data: [] })],
+    ]);
+    const result = await fetchWebullReport(network, CREDENTIALS);
+    expect(result.activities[0]).toMatchObject({ symbol: "BRK.B", providerSymbol: "BRK-B", instrumentType: "EQUITY",
+      exchangeMic: "XNYS", activityType: "SELL", currency: "USD", fee: 0.02 });
+    expect(urls.some(u => u.includes("category=US_STOCK&symbols=BRK.B"))).toBe(true);
+  });
+
+  it("keeps an unresolved order in review when both markets hold the symbol", async () => {
+    const { network, urls } = routedNetwork([
+      ["/historical-orders/list", () => response({ data: [{ client_order_id: "client", orders: [fill] }] })],
+      ["/orders/get", () => response({ orders: [{ order_id: "o1" }] })],
+      ["cash-activities/list", () => response({ data: [] })],
+    ]);
+    const result = await fetchWebullReport(network, CREDENTIALS, dual);
+    expect(result.unknown).toMatchObject([{ symbol: "IVV" }]);
+    expect(result.activities).toHaveLength(0);
+    expect(urls.some(u => u.includes("/profiles"))).toBe(false);
+  });
+});
 
 describe("Webull cash activities", () => {
   it("imports external cash transfers as deposits and withdrawals", () => {
@@ -240,8 +344,22 @@ describe("Webull cash activities", () => {
       destinationCurrency: "USD",
       sourceAmount: "1000",
       destinationAmount: "652.3",
+      impliedRate: "0.6523",
       rateSource: "implied_from_webull_activity",
     });
+  });
+
+  it("does not book a settlement debit or credit as external funding and preserves the direction of reverse FX", () => {
+    const rows = parseWebullCashActivities([
+      { activity_id: "s", activity_type: "TRADE_SETTLEMENT", amount: "-200", currency: "USD", date: "2026-12-11" },
+      { activity_id: "c", activity_type: "SELL", amount: "220", currency: "USD", date: "2026-12-11" },
+      { activity_id: "fx", activity_type: "CURRENCY_EXCHANGE", from_currency: "USD", from_amount: "200",
+        to_currency: "AUD", to_amount: "306", date: "2026-12-11" },
+    ]);
+    expect(rows.map(r => [r.activityType, r.currency, r.amount])).toEqual([
+      ["TRANSFER_OUT", "USD", 200], ["TRANSFER_IN", "AUD", 306],
+    ]);
+    expect(rows[0].metadata?.fx).toMatchObject({ impliedRate: "1.53" });
   });
 
   it("maps dividends, interest, fees, and withholding tax to their cash semantics", () => {
@@ -364,6 +482,7 @@ function filledOrderGroup(index: number) {
       order_id: `order-${index}`,
       client_order_id: `group-${index}`,
       symbol: "IVV",
+      market: "AU",
       side: "BUY",
       status: "FILLED",
       filled_quantity: "1",
@@ -381,6 +500,24 @@ function orderDetailFor(url: string): NetworkResponse {
 describe("Webull rate limits", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("follows a short page with a pagination key and keeps the legacy date query available", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const calls: URLSearchParams[] = [];
+    const network: WebullNetwork = { request: async ({ url }) => {
+      if (url.includes("/orders/get")) return orderDetailFor(url);
+      if (!url.includes("/historical-orders/")) return response({ data: [] });
+      calls.push(new URL(url).searchParams);
+      if (calls.length === 1) return response({ message: "invalid start_time" }, 400);
+      if (calls.length === 2) return response({ data: [filledOrderGroup(1)], pagination_key: "next+=" });
+      return response({ data: [filledOrderGroup(2)] });
+    }};
+    const report = await settleWithFakeClock(fetchWebullReport(network, CREDENTIALS));
+    expect(calls[0].has("start_time")).toBe(true);
+    expect(calls[1].has("start_date")).toBe(true);
+    expect(calls[2].get("pagination_key")).toBe("next+=");
+    expect(report.activities.map(r => r.brokerRecordId)).toEqual(["order-1", "order-2"]);
   });
 
   it("spaces order detail requests to Webull's production limit of 2 per 2 seconds", async () => {

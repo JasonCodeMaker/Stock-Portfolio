@@ -5,7 +5,6 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { resizeContent } = require("./fixtures/display.cjs");
-const { choosePeriod } = require("./fixtures/period.cjs");
 
 // A first launch shows the onboarding page before the welcome page.
 async function skipOnboarding(page) {
@@ -113,10 +112,10 @@ async function seedFullYear(app, root) {
     await cumulative.focus();
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Enter");
-    await page.getByRole("complementary", { name: /当日明细/ }).waitFor();
+    await page.getByRole("dialog", { name: /当日明细/ }).waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "逐日数据", exact: true }).click();
-    const daily = page.getByRole("complementary", { name: "逐日数据", exact: true });
+    const daily = page.getByRole("dialog", { name: "逐日数据", exact: true });
     await daily.getByRole("columnheader", { name: "当日收益" }).waitFor();
     await daily.getByRole("columnheader", { name: "纳斯达克 100" }).waitFor();
     const lastDay = daily.getByRole("row", { name: /^2026-10-30/ });
@@ -126,7 +125,7 @@ async function seedFullYear(app, root) {
     const previousDay = daily.getByRole("button", { name: "2026-10-29", exact: true });
     assert.ok(await previousDay.evaluate((button) => button === document.activeElement));
     await lastDay.getByRole("cell").nth(1).click();
-    await page.getByRole("complementary", { name: "2026-10-30 · 当日明细", exact: true }).waitFor();
+    await page.getByRole("dialog", { name: "2026-10-30 · 当日明细", exact: true }).waitFor();
     await page.keyboard.press("Escape");
 
     await resizeContent(app, page, 2560, 1080);
@@ -200,7 +199,7 @@ async function seedFullYear(app, root) {
     await fold.click();
     await ranked.getByRole("button", { name: /^现金利息.*\+A\$3/ }).waitFor();
     await ranked.getByRole("button", { name: /^待归属/ }).click();
-    const evidence = annual.getByRole("complementary", { name: /待归属 · 区间原始流水/ });
+    const evidence = annual.getByRole("dialog", { name: /待归属 · 区间原始流水/ });
     await evidence.getByText("fee-voucher", { exact: true }).waitFor();
     await annual.keyboard.press("Escape");
 
@@ -213,7 +212,7 @@ async function seedFullYear(app, root) {
     const overviewGain = await gainNumbers(annual.getByRole("region", { name: "盈亏构成" }).locator("dd"));
     assert.deepEqual(overviewGain, reviewGain);
     await annualNav.getByRole("button", { name: "收益复盘", exact: true }).click();
-    await choosePeriod(annual, "自定义…");
+    await annual.getByRole("group", { name: "期间" }).getByRole("button", { name: "自定义…" }).click();
     const customEnd = annual.getByLabel("期间终点");
     await customEnd.fill("2026-01-01");
     assert.equal(await customEnd.inputValue(), "2025-12-31");

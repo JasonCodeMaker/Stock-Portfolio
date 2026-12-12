@@ -56,7 +56,7 @@ async function skipOnboarding(page) {
     assert.equal(await page.getByRole("main").getByRole("button", { name: "AAPL", exact: true }).count(), 0);
 
     await resizeContent(app, page, 2560, 1080);
-    const top = page.getByRole("region", { name: "前 4 大持仓" });
+    const top = page.getByRole("region", { name: "前 5 大持仓" });
     await nav.getByRole("button", { name: "总览", exact: true }).click();
     const header = page.locator("header.head");
     await page.evaluate(async () => {
@@ -97,26 +97,24 @@ async function skipOnboarding(page) {
 
     await resizeContent(app, page, 1743, 910);
     await top.getByRole("row", { name: /AAPL.*31,050/ }).getByRole("cell").nth(1).click();
-    const overviewDetail = page.getByRole("complementary", { name: "AAPL", exact: true });
+    const overviewDetail = page.getByRole("dialog", { name: "AAPL", exact: true });
     await overviewDetail.getByRole("heading", { name: "关联流水" }).waitFor();
     await overviewDetail.getByRole("button", { name: "关闭", exact: true }).click();
     assert.equal(await nav.getByRole("button", { name: "总览", exact: true }).getAttribute("aria-current"), "page");
     await page.waitForFunction(() => document.activeElement.textContent === "AAPL");
 
     await top.getByRole("button", { name: "查看全部", exact: true }).click();
-    await page.getByRole("complementary", { name: "IVV", exact: true }).getByRole("button", { name: "关闭", exact: true }).click();
+    await page.getByRole("dialog", { name: "IVV", exact: true }).getByRole("button", { name: "关闭", exact: true }).click();
     assert.equal(await nav.getByRole("button", { name: "持仓", exact: true }).getAttribute("aria-current"), "page");
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 720));
     await page.getByRole("region", { name: "IBKR", exact: true }).getByRole("button", { name: "AAPL", exact: true }).click();
-    // 1280x720 has no room to dock: the detail is a sheet over the page, and focus stays on the row so ↑↓ move it.
-    const sheet = page.locator("aside.insp.sheet").and(page.getByRole("complementary", { name: "AAPL", exact: true }));
-    await sheet.waitFor();
-    assert.equal(await page.getByRole("dialog").count(), 0);
+    const modal = page.getByRole("dialog", { name: "AAPL", exact: true });
+    await modal.waitFor();
     await page.keyboard.press("ArrowUp");
-    await page.getByRole("complementary", { name: "IVV", exact: true }).waitFor();
+    await page.getByRole("dialog", { name: "IVV", exact: true }).waitFor();
     await page.keyboard.press("Escape");
-    await page.getByRole("complementary", { name: "IVV", exact: true }).waitFor({ state: "detached" });
+    await page.getByRole("dialog", { name: "IVV", exact: true }).waitFor({ state: "detached" });
 
     const stock = page.getByRole("button", { name: "股票", exact: true });
     await stock.click();
@@ -125,7 +123,7 @@ async function skipOnboarding(page) {
     const sort = webull.getByRole("button", { name: "按证券排序" });
     await sort.click();
     await bhp.click();
-    const detail = page.getByRole("complementary", { name: "BHP", exact: true });
+    const detail = page.getByRole("dialog", { name: "BHP", exact: true });
     await detail.getByRole("button", { name: "补成本", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "补成本 · BHP", exact: true });
     assert.equal(await editor.getByLabel("成本凭据日期").inputValue(), "2026-10-27");
@@ -163,7 +161,7 @@ async function skipOnboarding(page) {
     const australian = page.getByRole("region", { name: "ASX IVV", exact: true });
     await australian.getByRole("cell", { name: /−0\.62%.*2026-11-23/ }).waitFor();
     await australian.getByRole("button", { name: "IVV", exact: true }).click();
-    const australianIvv = page.getByRole("complementary", { name: "IVV", exact: true });
+    const australianIvv = page.getByRole("dialog", { name: "IVV", exact: true });
     await australianIvv.getByText("报价涨跌 · 2026-11-23", { exact: true }).waitFor();
     await australianIvv.getByText(/−A\$22\.00.*−0\.62%/).waitFor();
     await australianIvv.getByRole("row", { name: /收盘贡献.*2026-11-23.*−A\$22\.00/ }).waitFor();

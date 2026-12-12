@@ -6,8 +6,8 @@ import { tMain } from "../../i18n/index.js";
 // (plus 0 when a zero line is drawn) padded by 8%, and series are labelled at their ends.
 export const MARGIN = { left: 52, right: 96, rightBare: 12, top: 10, bottom: 24 };
 export const LABEL_GAP = 8;
-// 12px end labels need 16px between baselines so CJK glyphs do not touch.
-export const END_LABEL_GAP = 16;
+const END_LABEL_GAP = 14;
+const RIGHT_AXIS_GUTTER = 62;
 const DAY = 864e5;
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -27,11 +27,11 @@ export function dateLabeler(first, last, t = tMain) {
   };
 }
 
-function verticalScale(series, plot, zero, lo, hi) {
+function verticalScale(series, plot, zero, lo, hi, flatPad = 1) {
   const all = series.flatMap((s) => s.values.filter(Number.isFinite)).concat(zero ? [0] : []);
   let bottom = lo ?? (all.length ? Math.min(...all) : 0),
     top = hi ?? (all.length ? Math.max(...all) : 1);
-  const pad = (top - bottom) * 0.08 || 1;
+  const pad = (top - bottom) * 0.08 || flatPad;
   if (lo == null) bottom -= pad;
   if (hi == null) top += pad;
   const round = (v) => +v.toFixed(10);
@@ -47,24 +47,31 @@ function verticalScale(series, plot, zero, lo, hi) {
  * @param o.labels           false drops line-end labels and narrows the right margin
  * @param o.padLeft          left margin for the rendered value labels
  * @param o.padRight         space for series names, measured by the renderer
+ * @param o.rightAxisWidth   additional space for the right-hand tick labels
  */
-export function lineLayout({ width, height, series, dates, zero = false, lo, hi, labels = true, padLeft = MARGIN.left, padRight, formatAxisDate }) {
+export function lineLayout({ width, height, series, dates, zero = false, lo, hi, labels = true, padLeft = MARGIN.left, padRight, rightAxisWidth = RIGHT_AXIS_GUTTER, formatAxisDate }) {
   const n = Math.max(0, ...series.map((s) => s.values.length));
+  const rightSeries = series.filter((s) => s.axis === "right");
+  const hasRightAxis = rightSeries.some((s) => s.values.some(Number.isFinite));
+  const rightGutter = hasRightAxis ? rightAxisWidth : 0;
   const plot = {
     left: padLeft,
-    right: width - (padRight ?? (labels ? MARGIN.right : MARGIN.rightBare)),
+    right: width - (padRight ?? (labels ? MARGIN.right : MARGIN.rightBare)) - rightGutter,
     top: MARGIN.top,
     bottom: height - MARGIN.bottom,
   };
 
   const xScale = scaleLinear().domain([0, Math.max(1, n - 1)]).range([plot.left, plot.right]);
-  const yScale = verticalScale(series, plot, zero, lo, hi);
+  const yScale = verticalScale(series.filter((s) => s.axis !== "right"), plot, zero, lo, hi);
+  const rightScale = hasRightAxis ? verticalScale(rightSeries, plot, true, undefined, undefined, 0.01) : null;
   const domain = yScale.domain();
   const x = (i) => xScale(i),
-    y = (v) => yScale(v);
+    y = (v) => yScale(v),
+    seriesY = (s, v) => (s.axis === "right" ? rightScale(v) : y(v));
 
   const tickCount = clamp(Math.floor(height / 64), 2, 6);
   const ticks = yScale.ticks(tickCount).map((value) => ({ value, y: y(value) }));
+  const rightTicks = rightScale?.ticks(tickCount).map((value) => ({ value, y: rightScale(value) })) ?? [];
   const zeroY = zero && domain[0] < 0 && domain[1] > 0 ? y(0) : null;
 
   let xLabels = [];
@@ -84,17 +91,17 @@ export function lineLayout({ width, height, series, dates, zero = false, lo, hi,
   if (labels && n > 0) {
     const ends = series.map((s) => {
       const last = [...s.values].reverse().find(Number.isFinite);
-      return last == null ? null : y(last);
+      return last == null ? null : seriesY(s, last);
     });
     const order = ends.map((_, i) => i).filter((i) => ends[i] != null).sort((a, b) => ends[a] - ends[b]);
     for (let k = 1; k < order.length; k++)
       if (ends[order[k]] - ends[order[k - 1]] < END_LABEL_GAP) ends[order[k]] = ends[order[k - 1]] + END_LABEL_GAP;
     endLabels = series
-      .map((s, i) => ({ name: s.name, x: plot.right + LABEL_GAP, y: ends[i] + 4, strong: s.width != null, series: i }))
+      .map((s, i) => ({ name: s.name, x: plot.right + rightGutter + LABEL_GAP, y: ends[i] + 4, strong: s.width != null, series: i }))
       .filter((l) => ends[l.series] != null);
   }
 
   const nearestIndex = (px) => (n < 2 ? 0 : clamp(Math.round(xScale.invert(px)), 0, n - 1));
 
-  return { plot, domain, x, y, ticks, zeroY, xLabels, endLabels, nearestIndex, count: n };
+  return { plot, domain, x, y, seriesY, ticks, rightTicks, zeroY, xLabels, endLabels, nearestIndex, count: n };
 }

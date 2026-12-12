@@ -3,9 +3,12 @@ import Decimal from "decimal.js";
 import { parseCsvRows } from "./allocation/domain/etf";
 import { runSync, sourceKey, importedKeysStorageKey, resetImportedKeysForMappings } from "./brokers/syncEngine";
 import { IbkrFlexAttemptsError, parseIbkrFlexReport, fetchIbkrFlexReport } from "./brokers/ibkrFlex";
+import { WEBULL_ASX_REVISION, WEBULL_US_REVISION, usTradeDate, webullKind, webullSecurity } from "./brokers/webullListings";
+import { lookupUsListing } from "./securityLookup.js";
 import { WEBULL_FUNDS_ID_PREFIX } from "./brokers/webullFunds";
 import {
   fetchWebullReport,
+  fetchWebullPositions,
   fetchWebullAccountValue,
   checkWebullToken,
   createWebullToken,
@@ -149,10 +152,12 @@ export function parseWebullCsv(text) {
       "Execution Price",
       "Price",
     ),
-    date: column("Filled Time", "Filled Date", "Trade Date", "Execution Time", "Executed Time", "Date"),
-    ccy: column("Currency", "Currency Code"),
-    market: column("Exchange", "Market"),
-    fee: column("Commission", "Total Fees", "Fees"),
+    date: column("Trade Date", "Filled Date", "Filled Time", "Execution Time", "Executed Time", "Date"),
+    ccy: column("Trade Currency", "Currency", "Currency Code"),
+    market: column("Market", "Market Code"),
+    exchange: column("Exchange", "Exchange Code", "MIC"),
+    kind: column("Sub Category", "Security Type", "Instrument Type", "Asset Type"),
+    fee: column("Total Fees", "Fees", "Commission"),
     name: column("Name", "Security Name"),
     status: column("Status", "Order Status"),
   };
@@ -162,22 +167,24 @@ export function parseWebullCsv(text) {
     const value = (k) => (row[cols[k]] || "").trim();
     if (!row.some(Boolean)) return;
     try {
-      const date = exportedDate(value("date"));
-      dates.push(date);
       if (
         value("status") &&
         !/^(filled|fully filled|executed|completed|已成交|全部成交)$/i.test(value("status"))
       )
         throw Error(tMain("svc.orderNotFilled"));
       const side = value("side").toUpperCase(),
-        symbol = value("symbol").toUpperCase(),
-        market = value("market").toUpperCase();
-      const ccy =
-        value("ccy") ||
-        (/ASX|AUSTRALIA|^AU$/.test(market) ? "AUD" : /NYSE|NASDAQ|^US$/.test(market) ? "USD" : "");
+        symbol = value("symbol").toUpperCase();
+      const prefix = value("price").match(/^(US|AU)\$/i)?.[1];
+      const listing = webullSecurity(symbol, [{
+        currency: value("ccy"), market: value("market"), exchange: value("exchange"),
+        sub_category: value("kind"), name: value("name"),
+      }, { market: prefix }]);
       if (!value("id")) throw Error(tMain("svc.missingBrokerId"));
       const type = /^(B|BUY|买入)$/.test(side) ? "BUY" : /^(S|SELL|卖出)$/.test(side) ? "SELL" : null;
       if (!type || !symbol) throw Error(tMain("svc.unknownSideOrSymbol"));
+      if (!listing) throw Error(tMain("svc.webullListingReview"));
+      const date = exportedDate(listing.currency === "USD" ? usTradeDate(value("date")) : value("date"));
+      dates.push(date);
       const qty = cellNumber(value("qty")),
         price = cellNumber(value("price"));
       if (D(qty).lte(0) || D(price).lte(0)) throw Error(tMain("svc.qtyPricePositive"));
@@ -185,16 +192,12 @@ export function parseWebullCsv(text) {
         broker: "webull",
         brokerRecordId: value("id"),
         activityType: type,
-        symbol,
-        symbolName: value("name") || symbol,
+        ...listing,
         date,
-        currency: currency(ccy),
+        importRevision: listing.currency === "USD" ? WEBULL_US_REVISION : undefined,
         quantity: Number(qty),
         unitPrice: Number(price),
         fee: value("fee") ? Number(cellNumber(value("fee"))) : 0,
-        exchangeMic:
-          { NASDAQ: "XNAS", NYSE: "XNYS", ASX: "XASX", AU: "XASX" }[market] ||
-          (/^X[A-Z]{3}$/.test(market) ? market : undefined),
       });
     } catch (e) {
       unknown.push({ line: i + 2, date: value("date"), symbol: value("symbol"), reason: e.message });
@@ -206,6 +209,28 @@ export function parseWebullCsv(text) {
     lastDate: dates.sort().at(-1),
     audit: { warnings: [tMain("svc.csvCashWarning")] },
   };
+}
+export async function completeWebullListings(report, request) {
+  const pending = new Map();
+  for (const r of report.activities) {
+    if (r.currency !== "USD" || !r.symbol || (r.exchangeMic && r.instrumentType)) continue;
+    if (!pending.has(r.symbol)) pending.set(r.symbol, []);
+    pending.get(r.symbol).push(r);
+  }
+  const symbols = [...pending.keys()];
+  for (let i = 0; i < symbols.length; i += 4) {
+    await Promise.all(symbols.slice(i, i + 4).map(async symbol => {
+      const listing = await lookupUsListing(symbol, request).catch(() => null);
+      if (!listing) return;
+      for (const r of pending.get(symbol)) {
+        if (r.exchangeMic && r.exchangeMic !== listing.mic) continue;
+        r.exchangeMic ||= listing.mic;
+        r.instrumentType ||= webullKind(listing) || listing.kind;
+        if (!r.symbolName || r.symbolName === symbol) r.symbolName = listing.name;
+      }
+    }));
+  }
+  return report;
 }
 export function detailedIbkr(text) {
   return withIbkrStatement(parseIbkrFlexReport(text));
@@ -352,7 +377,21 @@ export function syncHost(db, history) {
         if (v.metadata?.ibkrReportedDateTime) {
           updated.push(correctIbkrTradeDate(db, v.id, v.activityDate, v.metadata.ibkrReportedDateTime));
         } else {
-          const event = nativeEvent(db, v, v.id);
+          let event = nativeEvent(db, v, v.id);
+          if (v.sourceSystem === "WEBULL" && ["BUY", "SELL"].includes(v.activityType)) {
+            const prior = db.prepare("SELECT data FROM sp_events WHERE id=?").get(v.id).data;
+            const before = JSON.parse(prior);
+            // A listing correction changes only the security link and trade currency.
+            event = { ...before, assetId: event.assetId, currency: event.currency,
+              metadata: { ...before.metadata, ...event.metadata } };
+            if (event.assetId !== before.assetId || event.currency !== before.currency) {
+              db.prepare("INSERT INTO sp_corrections VALUES(?,?,?,?,?,?)").run(
+                randomUUID(), v.id, new Date().toISOString(), tMain("svc.webullCorrected"), prior, JSON.stringify(event));
+              db.prepare(`INSERT OR IGNORE INTO sp_checks(account,day,reason)
+                SELECT account,day,? FROM sp_statements WHERE account=? AND day>=?`)
+                .run(tMain("svc.webullCorrected"), v.accountId, dayOf(event.date));
+            }
+          }
           if (v.sourceSystem === "IBKR") {
             const prior = db.prepare("SELECT data FROM sp_events WHERE id=?").get(v.id);
             const receipt = prior && JSON.parse(prior.data).metadata?.ibkrExecution;
@@ -490,6 +529,7 @@ function activityDetail(r) {
     date: r.date, type: r.activityType, symbol: r.symbol || r.assetSymbol, quantity: r.quantity,
     currency: r.currency, amount: r.amount, unitPrice: r.unitPrice, fee: r.fee, tax: r.tax,
     exchange: Boolean(r.metadata?.fx),
+    ...(r.broker === "webull" && r.symbol && { mic: r.exchangeMic, kind: r.instrumentType }),
   };
 }
 
@@ -497,13 +537,22 @@ function depositKey(record) {
   return JSON.stringify([dayOf(record.date), record.currency, D(record.amount).toString()]);
 }
 
+function conversionKey(record) {
+  const fx = record.metadata?.fx;
+  if (!fx?.sourceAmount || !fx.destinationAmount) return null;
+  return JSON.stringify([dayOf(record.date), fx.sourceCurrency, D(fx.sourceAmount).toFixed(),
+    fx.destinationCurrency, D(fx.destinationAmount).toFixed()]);
+}
+
 function splitConflicts(db, acc, report, history) {
+  const manualConversions = new Set();
   const exists = new Map(), storedById = new Map(), priorDeposits = new Map();
   for (const { data } of db.prepare("SELECT data FROM sp_events WHERE account=?").all(acc)) {
     const e = json(data, {});
     storedById.set(e.id, e);
     const id = recordIdentity(e);
     if (id && !e.metadata?.supersededBy && !history?.superseded.has(e.id)) exists.set(id, e);
+    if (e.metadata?.customRecord?.type === "FX_CONVERSION" && live(e)) manualConversions.add(conversionKey(e));
     if (report.webullFundsStatus === "loaded" && live(e) && !e.metadata?.supersededBy &&
         e.activityType === "DEPOSIT" && !e.sourceRecordId?.startsWith(WEBULL_FUNDS_ID_PREFIX)) {
       const key = depositKey(e);
@@ -539,6 +588,14 @@ function splitConflicts(db, acc, report, history) {
       problems.push({ ...activityDetail(r), reason: tMain("svc.duplicateIdInFile") });
       continue;
     }
+    if (r.metadata?.fx?.rateSource === "single_leg") {
+      problems.push({ ...activityDetail(r), reason: tMain("svc.fxMissingLeg") });
+      continue;
+    }
+    if (!prior && r.metadata?.fx && manualConversions.has(conversionKey(r))) {
+      problems.push({ ...activityDetail(r), reason: tMain("svc.fxDuplicate") });
+      continue;
+    }
     if (!prior && r.broker === "webull" && r.brokerRecordId.startsWith(WEBULL_FUNDS_ID_PREFIX)) {
       const key = depositKey(r);
       const unmatched = priorDeposits.get(key) || 0;
@@ -549,12 +606,18 @@ function splitConflicts(db, acc, report, history) {
       }
     }
     const native = prior?.sourceSystem === r.broker.toUpperCase() && prior.metadata?.brokerSync?.recordId === r.brokerRecordId;
+    const webullTrade = prior && r.broker === "webull" && ["BUY", "SELL"].includes(r.activityType);
+    const oldAsxKey = webullTrade && sourceKey({ ...r, importRevision: WEBULL_ASX_REVISION }, acc);
+    const listingCorrection = webullTrade && native && !prior.isUserModified &&
+      r.importRevision === WEBULL_US_REVISION && prior.currency === "AUD" &&
+      recorded.has(oldAsxKey) && !recorded.has(sourceKey(r, acc));
     const changed =
       prior &&
-      (!r.importRevision || (native && recorded.has(sourceKey(r, acc)))) &&
-      !prior.isUserModified &&
+      (r.importRevision === WEBULL_US_REVISION || !r.importRevision || (native && recorded.has(sourceKey(r, acc))) ||
+        (webullTrade && recorded.has(sourceKey({ ...r, importRevision: WEBULL_US_REVISION }, acc)))) &&
+      (!prior.isUserModified || (webullTrade && prior.currency !== r.currency)) &&
       (prior.activityType !== r.activityType ||
-        prior.currency !== r.currency ||
+        (prior.currency !== r.currency && !listingCorrection) ||
         (native && (dayOf(prior.date) !== dayOf(r.date) ||
           (prior.assetSymbol || "").toUpperCase() !== (r.symbol || "").toUpperCase())) ||
         (["BUY", "SELL"].includes(r.activityType)
@@ -568,7 +631,45 @@ function splitConflicts(db, acc, report, history) {
     }
     active.push(r);
   }
-  return { active, problems, storedById };
+  // Quarantine both legs when one side has a conflict or was removed locally.
+  const complete = new Set();
+  for (const [group, legs] of Map.groupBy(active.filter(r => r.metadata?.fx), r => r.sourceGroupId)) {
+    if (group && legs.length === 2 && legs[0].currency !== legs[1].currency &&
+        legs.some(r => r.activityType === "TRANSFER_OUT") && legs.some(r => r.activityType === "TRANSFER_IN"))
+      complete.add(group);
+  }
+  const ready = active.filter(r => {
+    if (!r.metadata?.fx || complete.has(r.sourceGroupId)) return true;
+    problems.push({ ...activityDetail(r), reason: tMain("svc.fxMissingLeg") });
+    return false;
+  });
+  return { active: ready, problems, storedById };
+}
+
+// A later sync may finally supply a missing MIC or ETF classification.
+// Keep the asset ID, quotes and user overrides and never rename an ASX namesake.
+function enrichWebullAssets(db, activities, write) {
+  const rows = [], seen = new Set();
+  for (const r of activities) {
+    if (!r.symbol || r.currency !== "USD" || seen.has(r.symbol) || (!r.exchangeMic && !r.instrumentType && !r.symbolName)) continue;
+    const { match } = listingMatch(db, { symbol: r.symbol, currency: "USD", mic: r.exchangeMic });
+    const asset = match ?? (r.exchangeMic && listingMatch(db, { symbol: r.symbol, currency: "USD" }).match);
+    if (!asset || (asset.mic && r.exchangeMic && asset.mic !== r.exchangeMic)) continue;
+    const mic = asset.mic || r.exchangeMic || "";
+    const kind = r.instrumentType === "ETF" && asset.kind === "EQUITY" ? "ETF" : asset.kind;
+    const name = asset.name === asset.symbol && r.symbolName ? r.symbolName : asset.name;
+    const edits = [];
+    if (mic !== asset.mic) edits.push({ label: tMain("editor.exchangeMarket"), before: null, after: mic });
+    if (kind !== asset.kind) edits.push({ label: tMain("imports.categoryLabel"), before: tMain("editor.type.EQUITY"), after: "ETF" });
+    if (name !== asset.name) edits.push({ label: tMain("edit.symbol"), before: asset.name, after: name });
+    if (!edits.length) continue;
+    seen.add(r.symbol);
+    rows.push({ ...activityDetail(r), status: "evidence", edits, reason: tMain("svc.webullCorrected") });
+    if (write) db.prepare(`UPDATE sp_assets SET mic=?,kind=?,name=?,
+      instrument_key=COALESCE(NULLIF(instrument_key,''),?) WHERE id=?`)
+      .run(mic, kind, name, mic ? mic + ":" + asset.symbol : null, asset.id);
+  }
+  return rows;
 }
 
 function checkReason(errors) {
@@ -669,6 +770,8 @@ export async function batch(db, accountId, broker, report, source, commit = fals
     const invalidLines = new Set(result.checked.filter(r => !r.isValid).map(r => r.lineNumber));
     const rejected = new Set(result.candidates.filter(c => invalidLines.has(c.activity.lineNumber)).map(c => c.sourceKey));
     const accepted = active.filter(r => !rejected.has(sourceKey(r, accountId)));
+    const webullUpdates = broker === "webull" ? enrichWebullAssets(db, accepted, Boolean(commit)) : [];
+    rows.push(...webullUpdates);
     const evidence = history ? enrichIbkrExecutions(db, accountId, accepted, storedById, history, Boolean(commit)) : [];
     for (const { record, previous, next } of evidence) {
       const edits = [];
@@ -702,7 +805,7 @@ export async function batch(db, accountId, broker, report, source, commit = fals
       imported: result.imported,
       updated: result.updated,
       repaired,
-      enriched: evidence.length,
+      enriched: evidence.length + webullUpdates.length,
       added: result.valid,
       duplicate: result.alreadyImported + result.duplicates,
       unknown: problems,
@@ -710,6 +813,11 @@ export async function batch(db, accountId, broker, report, source, commit = fals
       audit: { ...report.audit, warnings: [...(report.audit?.warnings || []), ...prices.warnings] },
       priceWarnings: prices.warnings,
       webullFundsStatus: report.webullFundsStatus,
+      webullFxCheck: broker === "webull" && rows.some(r => ["new", "update"].includes(r.status) &&
+        ["BUY", "SELL"].includes(r.type) && r.currency === "USD") &&
+        !accepted.some(r => r.metadata?.fx?.impliedRate),
+      webullProfileCheck: broker === "webull" && accepted.some(r => r.currency === "USD" && r.symbol &&
+        (!r.exchangeMic || !r.instrumentType)),
       statement: report.statement || report.valuation,
       previousValue,
       valueChange,
@@ -722,7 +830,7 @@ export async function batch(db, accountId, broker, report, source, commit = fals
       ],
     };
     if (commit) {
-      if (result.imported || result.updated || repaired || evidence.length || priceEdits.length || problems.length || result.invalid) {
+      if (result.imported || result.updated || repaired || summary.enriched || priceEdits.length || problems.length || result.invalid) {
         const { previousValue: _previous, ...batchRecord } = summary;
         db.prepare("INSERT INTO sp_batches VALUES(?,?,?,?,?)").run(
           randomUUID(),
@@ -733,6 +841,7 @@ export async function batch(db, accountId, broker, report, source, commit = fals
         );
         const latest = [
           ...report.activities.map((a) => dayOf(a.date)),
+          ...problems.map(p => dayOf(p.date)).filter(d => /^\d{4}-\d\d-\d\d$/.test(d)),
           report.lastDate,
           report.statement?.date,
         ]
@@ -866,6 +975,20 @@ export function recordHolding(db, args) {
 }
 export function addManual(db, args) {
   if (preference(db, CUSTOM_ACCOUNT, args.account) !== null) return addCustomManual(db, args);
+  if (args.type === "FX_CONVERSION") {
+    const { account, date, type, currency, amount, toCurrency, toAmount, fee, reference, note } = args;
+    // Default references are random. Check the broker's actual amounts before posting another pair.
+    const key = conversionKey({ date, metadata: { fx: {
+      sourceCurrency: String(currency).trim().toUpperCase(), sourceAmount: amount,
+      destinationCurrency: String(toCurrency).trim().toUpperCase(), destinationAmount: toAmount,
+    } } });
+    if (key) for (const { data } of db.prepare("SELECT data FROM sp_events WHERE account=? AND day=?").iterate(account, day(date))) {
+      const existing = json(data, {});
+      if (live(existing) && existing.metadata?.brokerSync && conversionKey(existing) === key)
+        throw Error(tMain("svc.fxDuplicate"));
+    }
+    return addCustomManual(db, { account, date, type, currency, amount, toCurrency, toAmount, fee, reference, note });
+  }
   const a = account(db, args.account),
     date = day(args.date),
     type = String(args.type),
@@ -1079,9 +1202,14 @@ export async function brokerReport(db, broker, secrets, bound) {
   const { appKey, appSecret, accessToken, accountId } = bound || await webullCredentials(db, secrets);
   if (!appKey || !appSecret || !accessToken || !accountId) throw Error(tMain("svc.webullNeedCreds"));
   const credentials = { appKey, appSecret, accessToken, accountId };
-  const report = await fetchWebullReport(network, credentials);
+  const positions = await fetchWebullPositions(network, credentials).catch(() => null);
+  const report = await fetchWebullReport(network, credentials, positions ?? []);
+  for (const item of report.unknown) item.reason = tMain("svc.webullListingReview");
+  if (db && preference(db, "app", "market.autoUpdate") !== "0")
+    await completeWebullListings(report, network.request);
   try {
-    const value = await fetchWebullAccountValue(network, credentials);
+    if (!positions) throw Error("Missing Webull positions");
+    const value = await fetchWebullAccountValue(network, credentials, positions);
     report.valuation = { ...value, nav: D(value.cashTotal).plus(value.securities).toFixed() };
     report.statement = report.valuation;
   } catch {
