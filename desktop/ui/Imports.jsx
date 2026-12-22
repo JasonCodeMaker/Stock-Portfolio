@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { HoldingEditor, PriceRangeHint, SecurityFields, listingLabel, marketNames } from "./HoldingEditor";
 import { BrokerResult } from "./ImportPreview";
+import { Reconciliation, pending, reviewItems } from "./Reconciliation";
 import { CashNotice } from "./CashNotice";
 import { CustomCsvImport } from "./CustomCsvImport";
 import { CustomManualEntry } from "./CustomManualEntry";
@@ -307,6 +308,31 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
   const [returnTo, setReturnTo] = useState(null);
   const [conn, setConn] = useState(null);
   const [reports, setReports] = useState({});
+  const [section, setSection] = useState(initial.tab === "review" ? "review" : "sync");
+  const allRows = reviewItems(d.reconciliation, reports);
+  const inScope = r => sel === "all" || sel === r.account;
+  const reviewRows = allRows.filter(inScope);
+  const counter = list => {
+    const count = list.filter(pending).length;
+    return count ? <span className="rc-count">{count}</span> : null;
+  };
+  function navigate(action, row) {
+    if (action === "history") return setSection("history");
+    setSection("sync");
+    if (action === "statement") return setDrawer("reconcile");
+    selectAccount(row.account);
+    if (action === "edit") {
+      setSearch("");
+      return showHistory();
+    }
+    if (action === "fx") {
+      const out = allRows.find(r => r.account === row.account && r.kind === "cash" && Number(r.delta) < 0);
+      openManual(false, "FX_CONVERSION", out?.currency || row.currency);
+    } else {
+      openManual(false, row.kind === "holding" ? "BUY" : Number(row.delta) < 0 ? "FEE" : "DEPOSIT");
+      setForm(prev => ({ ...prev, date: row.date, currency: row.currency, symbol: row.symbol || "", mic: row.mic || "" }));
+    }
+  }
   const started = useRef(false);
   const requests = useRef({});
   const historyRef = useRef(null);
@@ -381,7 +407,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
   }
   useEffect(() => {
     // A folded ledger is not read until it is opened.
-    if (!historyOpen) return;
+    if (!historyOpen || section !== "sync") return;
     let live = true;
     api
       .history({ account: sel === "all" ? "" : sel, limit: PAGE, offset, text: search })
@@ -392,7 +418,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
     return () => {
       live = false;
     };
-  }, [sel, offset, search, d, historyOpen]);
+  }, [sel, offset, search, d, historyOpen, section]);
   const toggleDrawer = (next) => {
     setReturnTo(null);
     setDrawer(drawer === next ? null : next);
@@ -426,6 +452,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
   }
   // 一键更新全部账户: every active broker account with a known broker, each in its own result card.
   async function updateAll() {
+    setSection("sync");
     selectAccount("all");
     let current = conn;
     if (!current && !demo) {
@@ -518,6 +545,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
   const change = (k, v) => setForm({ ...form, [k]: v });
   const changeAmend = (k, v) => setAmendForm({ ...amendForm, [k]: v });
   async function edit(v) {
+    if (v.metadata?.reconciliation) return setSection("history");
     setAmend(v);
     setAmendForm({
       date: String(v.date).slice(0, 10),
@@ -602,7 +630,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
         <span className="acct-item-body">
           <span className="acct-item-top">
             <span>{t("imports.allAccounts")}</span>
-            <span className={"dot " + allTone} />
+            {section === "review" ? counter(allRows) : <span className={"dot " + allTone} />}
           </span>
           <span className="cap">{t("imports.allAccountsSub", { count: active.length })}</span>
         </span>
@@ -625,7 +653,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
               <span className="acct-item-body">
                 <span className="acct-item-top">
                   <span className="acct-name">{a.name}</span>
-                  <span className={"dot " + s.tone} />
+                  {section === "review" ? counter(allRows.filter(r => r.account === a.id)) : <span className={"dot " + s.tone} />}
                 </span>
                 <span className="cap">{broker} · {lastLine(a.id)}</span>
               </span>
@@ -693,7 +721,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       report={r}
       title={accountTitle(nameOf(r.account), r.broker)}
       accounts={d.accounts}
-      onConfirm={() => commit(r)}
+      onConfirm={() => r.suggestion?.reversals.length ? (selectAccount(r.account), setSection("review")) : commit(r)}
       onClose={() => updateReport(r.account, null)}
       onRetry={() => prepare(r.sourceKind, r.broker, r.account)}
       onConnect={demo ? null : () => onPage("settings", { cat: "accounts", account: r.account })}
@@ -702,6 +730,9 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
         useStatement(result.statement || { date: d.date });
       }}
     >
+      {r.suggestion && !r.done && <div className="notice rc-line">{t(r.suggestion.reversals.length ? "rec.replaceFirst" : "rec.previewReady")}
+        <button className="btn" onClick={() => { selectAccount(r.account); setSection("review"); }}>{t("rec.go")}</button>
+      </div>}
       {!r.done && r.webullFundsStatus && r.webullFundsStatus !== "loaded" && (
         <div className="notice" role="status">
           <span>{t({
@@ -1220,7 +1251,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       </div>
       {d.byAccount.filter(a => sel === "all" || sel === a.id).map(a => (
         <CashNotice key={a.id} account={a}
-          onReview={sel === "all" ? () => selectAccount(a.id) : null}
+          onReview={() => { selectAccount(a.id); setSection("review"); }}
           onRecordFx={selected && !drawer && account === a.id && (demo || selectedBroker !== "webull")
             ? currency => openManual(false, "FX_CONVERSION", currency) : null} />
       ))}
@@ -1360,7 +1391,7 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
                       <small>{v.sourceRecordId || v.comment}</small>
                     </td>
                     <td className="history-actions">
-                      {!superseded(v) && <>
+                      {v.metadata?.reconciliation ? <button className="lnk">{t("rec.history")}</button> : !superseded(v) && <>
                         <button type="button" className="lnk">{t("imports.amendBtn")}</button>
                         <button type="button" className="lnk" onClick={(event) => {
                           event.stopPropagation();
@@ -1405,7 +1436,14 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
   return (
     <div className="imp imp-page">
       <div className="imp-head">
-        <p className="cap">{t("imports.pageSub")}</p>
+        <div className="rc-tabs">
+          {["sync","review","history"].map((s,i) => {
+            const Icon = [CloudDownload, Scale, FileText][i];
+            return <button type="button" key={s} aria-pressed={section===s} onClick={() => setSection(s)}>
+              <Icon size={16}/>{t("rec."+s)}{s==="review" && counter(reviewRows)}
+            </button>;
+          })}
+        </div>
         <span className="sp" />
         <button type="button" className="btn pri update-all" onClick={updateAll}>
           <RefreshCw {...ico} />
@@ -1415,9 +1453,11 @@ export function Imports({ d, mode, run, initial = {}, onPage, onAddAccount }) {
       <div className="master-detail">
         {master}
         <div className="detail-col">
-          {workspace}
-          {history}
-          {batchCard}
+          {section === "sync" ? <>{workspace}{history}{batchCard}</> :
+            <Reconciliation key={section+sel} rows={reviewRows} showingHistory={section === "history"}
+              history={(d.reconciliation?.history || []).filter(inScope)} nameOf={nameOf}
+              accountName={selected?.name || t("imports.allAccounts")} date={d.date} run={run}
+              navigate={navigate} committed={id => updateReport(id, null)} />}
         </div>
       </div>
 

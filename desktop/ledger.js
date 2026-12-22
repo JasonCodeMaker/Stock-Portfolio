@@ -1,3 +1,4 @@
+import { closeResolvedIgnores } from "./reconciliation.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
@@ -61,6 +62,8 @@ CREATE TABLE IF NOT EXISTS sp_archive(account TEXT NOT NULL, day TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS sp_prefs(scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope,key));
 CREATE TABLE IF NOT EXISTS sp_statements(id TEXT PRIMARY KEY, account TEXT NOT NULL, day TEXT NOT NULL, source TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sp_broker_values(account TEXT NOT NULL REFERENCES sp_accounts(id), day TEXT NOT NULL, source TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(account,day));
+CREATE TABLE IF NOT EXISTS sp_reconciliations(id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES sp_accounts(id), created TEXT NOT NULL, data TEXT NOT NULL, undone TEXT);
+CREATE INDEX IF NOT EXISTS sp_reconciliation_account ON sp_reconciliations(account,created);
 CREATE TABLE IF NOT EXISTS sp_checks(account TEXT NOT NULL, day TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(account,day));
 CREATE TABLE IF NOT EXISTS sp_batches(id TEXT PRIMARY KEY, account TEXT NOT NULL, created TEXT NOT NULL, source TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sp_corrections(id TEXT PRIMARY KEY, event TEXT NOT NULL, created TEXT NOT NULL, reason TEXT NOT NULL, prior TEXT NOT NULL, amended TEXT NOT NULL);
@@ -384,8 +387,14 @@ export function saveBrokerValue(db, accountId, input, write = true) {
   if (data.observedAt && prior?.observedAt > data.observedAt) return null;
   const sameValue = previous?.source === source && isDeepStrictEqual({ ...prior, observedAt: data.observedAt }, data);
   if (sameValue && prior.observedAt === data.observedAt) return null;
-  if (write)
-    db.prepare("INSERT OR REPLACE INTO sp_broker_values VALUES(?,?,?,?)").run(accountId, date, source, JSON.stringify(data));
+  if (write) {
+    const persist = () => {
+      db.prepare("INSERT OR REPLACE INTO sp_broker_values VALUES(?,?,?,?)").run(accountId, date, source, JSON.stringify(data));
+      closeResolvedIgnores(db, accountId, date);
+    };
+    if (db.inTransaction) persist();
+    else transaction(db, persist);
+  }
   return sameValue ? "time" : "value";
 }
 function loadLegacy(db, source) {
@@ -465,7 +474,7 @@ function loadLegacy(db, source) {
 }
 export function backupMode(db) {
   // Additive tables are created when an older backup is opened.
-  const addedTables = new Set(["sp_broker_values", "sp_broker_prices", "sp_benchmark_levels", "sp_review_notes", "sp_holding_evidence"]);
+  const addedTables = new Set(["sp_reconciliations", "sp_broker_values", "sp_broker_prices", "sp_benchmark_levels", "sp_review_notes", "sp_holding_evidence"]);
   const requiredTables = [...schema.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)]
     .map((match) => match[1]).filter((name) => !addedTables.has(name));
   if (!requiredTables.every((t) => hasTable(db, t)) ||

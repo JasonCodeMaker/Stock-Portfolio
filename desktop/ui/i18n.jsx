@@ -130,6 +130,8 @@ const ALLOCATION_LABEL_MAP = {
 const KNOWN_MARKETS = new Set(["XASX", "XNAS", "XNYS", "ARCX", "BATS"]);
 const KNOWN_KINDS = new Set(["stock", "etf", "cash", "fixed-income", "derivative", "unknown", "other", "bond"]);
 const KNOWN_TYPES = new Set([
+  "CREDIT",
+  "DEBIT",
   "BUY",
   "SELL",
   "DEPOSIT",
