@@ -100,7 +100,7 @@ function AssetDetails({ d, onClose, onPage }) {
   const { cash, total } = d.valuation;
   return (
     <Detail title={t("overview.assetDetailsTitle")} onClose={onClose}>
-      {d.byAccount.map(a => <CashNotice key={a.id} account={a} onReview={() => onPage("imports", { account: a.id })} />)}
+      {d.byAccount.map(a => <CashNotice key={a.id} account={a} onReview={() => onPage("imports", { account: a.id, tab: "review" })} />)}
       <div className="dl">
         <div><span className="cap">{t("overview.securitiesValue")}</span><b>{amount(d.securities)}</b></div>
         <div><span className="cap">{t("overview.cashValue")}</span><b>{amount(cash)}</b></div>

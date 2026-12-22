@@ -66,7 +66,7 @@ function removeAccount(db, accountId) {
   db.prepare("DELETE FROM sp_corrections WHERE event IN (SELECT id FROM sp_events WHERE account=?)").run(accountId);
   for (const table of [
     "sp_events", "sp_anchors", "sp_holding_evidence", "sp_broker_prices", "sp_archive",
-    "sp_statements", "sp_broker_values", "sp_checks", "sp_batches",
+    "sp_statements", "sp_broker_values", "sp_reconciliations", "sp_checks", "sp_batches",
   ]) db.prepare("DELETE FROM " + table + " WHERE account=?").run(accountId);
   db.prepare(`DELETE FROM sp_prefs
     WHERE (scope IN (?, 'opening-date') AND key=?)

@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { cashMatches, readDecisions, reconciliation } from "./reconciliation.js";
 import { ALLOCATION, BROKER, CUSTOM_ACCOUNT, day, dayOf, hasTable, json, preference, putPref } from "./ledger.js";
 import { normalizeHolding, buildPortfolioModel, securityType } from "./allocation/domain/portfolio";
 import { canonicalIdentity } from "./allocation/domain/identifiers";
@@ -96,6 +97,7 @@ export function loadBook(db) {
   const issues = db.prepare("SELECT * FROM sp_checks").all();
   const book = {
     db,
+    decisions: readDecisions(db),
     statements: groupBy(statements, "account"),
     cashUnknown: new Map(),
     accounts,
@@ -369,7 +371,7 @@ function cashDifferences(cash, reported) {
   for (const currency of [...new Set([...cash.keys(), ...Object.keys(reported)])].sort()) {
     const ledger = cash.get(currency) ?? D(0), broker = D(reported[currency]);
     const delta = broker.minus(ledger);
-    if (delta.abs().gte("0.005"))
+    if (!cashMatches(currency, delta))
       differences.push({ currency, ledger: ledger.toFixed(), broker: broker.toFixed(), delta: delta.toFixed() });
   }
   return differences;
@@ -381,6 +383,8 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
   const sum = { cash: D(0), securities: D(0) },
     complete = { cash: true, securities: true };
   const broker = last(book.brokerValues?.get(acc.id), date);
+  const localChoice = broker?.day === date && book.decisions?.find(r => !r.undone && r.account === acc.id &&
+    r.date === date && r.kind === "nav" && r.source === broker.source && D(r.broker).eq(broker.nav))?.action === "local";
   const marks = new Map(),
     matched = new Set();
   let quantitiesAgree = Boolean(broker);
@@ -402,7 +406,7 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
     const [id, qty] = matches[0];
     if (matched.has(id) || qty.minus(item.quantity).abs().gt("0.00000001")) quantitiesAgree = false;
     matched.add(id);
-    if (item.price != null || item.fx != null) marks.set(id, item);
+    if (!localChoice && (item.price != null || item.fx != null)) marks.set(id, item);
   }
   quantitiesAgree = quantitiesAgree && matched.size === active.length;
   function row(assetId, quantity, asset, ccy, q, isCash) {
@@ -413,7 +417,7 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
     let fx = rate(book, ccy, date, acc.id);
     if (ccy !== "AUD" && mark?.fx && (!fx || (!book.portfolioRates && fx.day <= broker.day)))
       fx = { price: mark.fx, day: broker.day, source: broker.source };
-    if (!book.portfolioRates && ccy === "USD" && broker?.day === date && broker.observedUsdAud)
+    if (!localChoice && !book.portfolioRates && ccy === "USD" && broker?.day === date && broker.observedUsdAud)
       fx = { price: broker.observedUsdAud, day: date, source: "Webull AU" };
     if (book.live && asset) q = listingQuote(book.live, asset, q);
     const local = q ? quantity.mul(q.price) : null,
@@ -489,8 +493,9 @@ function snapshot(book, acc, date, overrides = {}, pos = positions(book, acc, da
   }
   const sameDay = broker?.day === date;
   const cashAgrees = sameDay && !cashDifferences(pos.cash, broker.cash).length;
-  const useBroker = cashAgrees && quantitiesAgree && !pos.warnings.length;
-  if (sameDay && !useBroker) warnings.push(tMain("flows.brokerSnapshotMismatch"));
+  const useBroker = cashAgrees && quantitiesAgree && !pos.warnings.length && !localChoice;
+  if (sameDay && !useBroker && !localChoice && (!quantitiesAgree || pos.warnings.length ||
+      cashDifferences(pos.cash, broker.cash).some(r => D(r.delta).abs().gte(1)))) warnings.push(tMain("flows.brokerSnapshotMismatch"));
   const brokerCash = !book.live && useBroker && broker.cashTotal != null ? Number(broker.cashTotal) : null;
   const cash = brokerCash ?? (complete.cash ? sum.cash.toNumber() : null);
   const securities = complete.securities ? sum.securities.toNumber() : null;
@@ -582,20 +587,17 @@ function summarizeHoldings(rows, closedIncome) {
   return { securities, count, cost, gain: count || !securities.length ? knownGain.toNumber() : null,
     openGain: count === securities.length ? knownGain.toNumber() : null };
 }
-function combined(book, selected, date, settings) {
+function combined(book, selected, date, settings, review) {
   const accounts = selected.map((a) => {
     const pos = positions(book, a, date);
     const view = snapshot(book, a, date, settings.typeOverrides, pos);
-    const broker = last(book.brokerValues.get(a.id), date);
-    const reviewed = last(book.statements.get(a.id), date);
-    view.cashComparison = null;
-    if (broker && (!reviewed || reviewed.day < broker.day)) {
-      // Replaying at the date of the evidence avoids attributing later deposits to a missing FX trade.
-      const atClose = broker.day === date ? pos : positions(book, a, broker.day);
-      const differences = cashDifferences(atClose.cash, broker.cash);
-      if (differences.length)
-        view.cashComparison = { date: broker.day, source: broker.source, differences };
-    }
+    const unresolved = review.rows.filter(r => r.account === a.id && !r.minor && ["manual","auto"].includes(r.status));
+    const cash = unresolved.filter(r => r.kind === "cash");
+    view.reviewCount = unresolved.filter(r => r.kind !== "nav").length;
+    if (!view.reviewCount && review.rows.some(r => r.account === a.id && r.status === "ignored"))
+      view.warnings = view.warnings.filter(s => s !== tMain("flows.brokerSnapshotMismatch"));
+    view.cashComparison = cash.length ? { date: cash[0].date, source: cash[0].source,
+      differences: cash.map(({ currency, ledger, broker, delta }) => ({ currency, ledger, broker, delta })) } : null;
     return view;
   });
   const valuations = accounts.map((a) => a.valuation);
@@ -1029,7 +1031,8 @@ export async function dashboard(db, options = {}) {
   const breakdown = context && gainBreakdown(context, summary);
   if (closes) book.portfolioRates = closes.prices;
   if (now != null && closes) book.live = { now, historical: closes };
-  const current = combined(book, selected, date, settings);
+  const review = reconciliation(book, active, date);
+  const current = combined(book, selected, date, settings, review);
   // The period figures stand as of the engine's latest valued close, as on the review page.
   const result = (accounts, total, s) => ({
     period:
@@ -1244,6 +1247,7 @@ export async function dashboard(db, options = {}) {
     points,
     ...current,
     accounts: book.accounts,
+    reconciliation: review,
     byAccount: current.accounts,
     holdings,
     today,

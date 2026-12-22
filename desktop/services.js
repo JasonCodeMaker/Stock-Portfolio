@@ -1,3 +1,4 @@
+import { cashMatches } from "./reconciliation.js";
 import { randomUUID } from "node:crypto";
 import Decimal from "decimal.js";
 import { parseCsvRows } from "./allocation/domain/etf";
@@ -462,6 +463,7 @@ export function deleteActivity(db, args) {
     if (!row) throw Error(tMain("svc.amendNotFound"));
     if (args.prior !== row.data) throw Error(tMain("svc.amendChangedReload"));
     const current = json(row.data, {});
+    if (current.metadata?.reconciliation) throw Error(tMain("rec.useHistory"));
     if (!live(current) || current.metadata?.supersededBy) throw Error(tMain("svc.activityAlreadyInactive"));
 
     const related = current.group && current.activityType.startsWith("TRANSFER_");
@@ -498,6 +500,7 @@ export function amendEvent(db, args) {
     reason = String(args.reason || "").trim();
   if (!reason) throw Error(tMain("svc.amendNeedReason"));
   if (args.prior !== row.data) throw Error(tMain("svc.amendChangedReload"));
+  if (before.metadata?.reconciliation) throw Error(tMain("rec.useHistory"));
   if (before.metadata?.customRecord) return amendCustomActivity(db, args);
   if (before.metadata?.deletedByUser) throw Error(tMain("svc.activityAlreadyInactive"));
   if (
@@ -1132,7 +1135,8 @@ export function compareStatement(db, args, commit = false) {
   const pos = positions(book, a, date, false),
     result = [],
     choices = [];
-  for (const c of new Set([...pos.cash.keys(), ...Object.keys(input)])) {
+  const cashCodes = [...new Set([...pos.cash.keys(), ...Object.keys(input)])];
+  for (const c of cashCodes) {
     const expected = input[c] == null ? null : D(money(input[c])),
       actual = pos.cash.get(c) || D(0);
     result.push({
@@ -1205,13 +1209,9 @@ export function compareStatement(db, args, commit = false) {
   const ok =
     !choices.length &&
     !pos.warnings.length &&
-    result.every(
-      (r) =>
-        r.delta !== null &&
-        D(r.delta)
-          .abs()
-          .lte(r.symbol ? "0.00000001" : "0.005"),
-    );
+    result.every((r, i) => r.delta !== null && (i < cashCodes.length
+      ? cashMatches(cashCodes[i], r.delta)
+      : D(r.delta).abs().lte(r.symbol ? "0.00000001" : "0.005")));
   if (commit) {
     if (!ok || !args.flowsReviewed) throw Error(tMain("svc.confirm.notAligned"));
     transaction(db, () => {

@@ -53,6 +53,7 @@ const actions = [
   "compare",
   "recordAccountValue",
   "confirmStatement",
+  "reconcile",
   "opening",
   "savePrice",
   "targets",

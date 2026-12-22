@@ -48,6 +48,7 @@ const { marketFor, marketSession, marketTime, shiftDay } = require("./marketDays
 const { createMacroMarket } = require("./macroMarket.js");
 const { macroSources } = require("./macroSources.js");
 const { earningsCalendar } = require("./earnings.js");
+const { reconcile, suggestImport, confirmImports } = require("./reconciliation.js");
 const { initialWindow, minimumWindowSize } = require("./windowState.js");
 const { computeDisplayState, normalizeUserScale, USER_SCALE_LIMITS } = require("./adaptiveLayout.js");
 const {
@@ -765,7 +766,8 @@ const handlers = {
     if (args.token) {
       const p = previews.get(args.token);
       if (!p) throw Error(tMain("err.previewExpired"));
-      return { ...await batch(book, p.account, p.broker, p.report, p.source), token: args.token };
+      const summary = await batch(book, p.account, p.broker, p.report, p.source);
+      return { ...summary, token: args.token, suggestion: suggestImport(book, summary, p.report.valuation) };
     }
     if (args.broker === "both") {
       if (args.mapping?.ibkr && args.mapping.ibkr === args.mapping.webull)
@@ -851,16 +853,27 @@ const handlers = {
       putPref(db, BROKER, "verified." + broker, "1");
     }
     previews.set(token, { account: a.id, broker, report, source });
-    return { ...summary, token };
+    return { ...summary, token, suggestion: suggestImport(book, summary, report.valuation) };
   },
   async commit({ token }) {
     diagnostics.stage("validate");
     const p = previews.get(token);
     if (!p) throw Error(tMain("err.previewExpired"));
     diagnostics.stage("commit");
-    const result = await batch(requireBook(), p.account, p.broker, p.report, p.source, true);
+    const db = requireBook();
+    if (p.report.valuation && db.prepare("SELECT 1 FROM sp_reconciliations WHERE account=? AND undone IS NULL LIMIT 1").get(p.account)) {
+      const summary = await batch(db, p.account, p.broker, p.report, p.source);
+      if (suggestImport(db, summary, p.report.valuation)?.reversals.length) throw Error(tMain("rec.replaceFirst"));
+    }
+    const result = await batch(db, p.account, p.broker, p.report, p.source, true);
     previews.delete(token);
     return result;
+  },
+  reconcile: (args) => {
+    const action = args.action === "confirm" ? "replace" : args.action;
+    if (action === "import" || args.action === "confirm" && args.requests?.length)
+      return confirmImports(requireBook(), args.requests, previews, batch, args.tokens);
+    return reconcile(requireBook(), { ...args, action });
   },
   compare: (args) => compareStatement(requireBook(), args),
   recordAccountValue: (args) => recordAccountValue(requireBook(), args),

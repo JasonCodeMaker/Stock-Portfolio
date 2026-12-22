@@ -1136,7 +1136,7 @@ export function Allocation({ d, run, onPage }) {
   const current = d.exposure.rows.find((row) => row.key === chosen);
   return (
     <>
-      {d.byAccount.map(a => <CashNotice key={a.id} account={a} onReview={() => onPage("imports", { account: a.id })} />)}
+      {d.byAccount.map(a => <CashNotice key={a.id} account={a} onReview={() => onPage("imports", { account: a.id, tab: "review" })} />)}
       <div className="allocation-studio">
         <CompanyChart key={scopeKey} d={d} weight={weight} holdings={holdings} openFund={setFund}
           chosen={chosen} choose={choose} height={aspect === "21:9" ? 500 : 430} />
